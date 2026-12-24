@@ -15,6 +15,7 @@ import argparse
 import base64
 import hashlib
 import hmac
+import http.client
 import io
 import json
 import os
@@ -139,7 +140,7 @@ class Mozilla:
                 raise Later(f"Mozilla answered {e.code}") from None
             hint = ". Check the two keys in GitHub's settings" if e.code == 401 else ""
             raise Problem(f"Mozilla answered {e.code}{hint}: {said}") from None
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             raise Later(f"no answer from Mozilla ({type(e).__name__})") from None
         if len(body) > LARGEST:
             raise Problem("Mozilla's answer is far too big")
