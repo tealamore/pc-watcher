@@ -1,14 +1,13 @@
-"""python -m pc_watcher [show | stop | autostart on | autostart off]"""
+"""python -m pc_watcher [setup | show | stop | autostart on | autostart off]"""
 from __future__ import annotations
 
 import argparse
+import getpass
 import json
 import logging
 import logging.handlers
-import os
 import sys
 import threading
-from pathlib import Path
 
 from . import autostart, config
 from .assistant import Assistant
@@ -29,6 +28,7 @@ def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m pc_watcher", description="Watches this PC for the assistant.")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("run", help="watch and report to the assistant (the default)")
+    commands.add_parser("setup", help="save the assistant's address and key")
     commands.add_parser("show", help="print what would be reported, and send nothing")
     commands.add_parser("stop", help="stop the watcher that is running")
     commands.add_parser("autostart", help="start by itself when you sign in").add_argument("when", choices=["on", "off"])
@@ -37,6 +37,8 @@ def main(arguments: list[str] | None = None) -> int:
     if sys.platform != "win32":
         print("The watcher only runs on Windows.", file=sys.stderr)
         return 1
+    if command == "setup":
+        return _setup()
     if command == "autostart":
         print(autostart.turn(parser.parse_args(arguments).when == "on"))
         return 0
@@ -55,12 +57,27 @@ def main(arguments: list[str] | None = None) -> int:
         log.error("the watcher is already running")
         return 1
     try:
-        settings = config.load()
+        settings = config.load(config.folder() / "config.toml")
     except config.ConfigError as e:
         log.error("%s", e)
         return 1
     log.info("started")
     return _watch(windows, Assistant(settings.assistant_url, settings.assistant_key), None)
+
+
+def _setup() -> int:
+    path = config.folder() / "config.toml"
+    address = input(f"The assistant's address (press Enter for {config.DEFAULT_ADDRESS}): ").strip()
+    # Not a command line option, because those stay in the terminal's history.
+    key = getpass.getpass("The watcher's key for the assistant (nothing shows while you paste it): ")
+    try:
+        settings = config.make({"assistant_url": address or config.DEFAULT_ADDRESS, "assistant_key": key})
+    except config.ConfigError as e:
+        print(f"Nothing was saved: {e}.", file=sys.stderr)
+        return 1
+    config.save(settings, path)
+    print(f"Saved in {path}. If the watcher is running, stop it and start it again.")
+    return 0
 
 
 def _watch(windows, assistant, settings: Settings | None) -> int:
@@ -81,7 +98,7 @@ def _log_to_console() -> None:
 
 def _log_to_file() -> None:
     """At startup there is no window to print to. Nothing logged says what you were doing."""
-    folder = Path(os.environ["LOCALAPPDATA"]) / "pc-watcher"
+    folder = config.folder()
     folder.mkdir(parents=True, exist_ok=True)
     handlers: list[logging.Handler] = [
         logging.handlers.RotatingFileHandler(folder / "watcher.log", maxBytes=500_000, backupCount=1, encoding="utf-8")]

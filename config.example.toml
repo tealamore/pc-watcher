@@ -1,8 +1,0 @@
-# Copy this file to config.toml and fill it in. config.toml is never committed.
-
-# Where the assistant listens. This is the only line that changes if you move it
-# to a server later.
-assistant_url = "http://127.0.0.1:8420"
-
-# The watcher's own key for the assistant.
-assistant_key = ""

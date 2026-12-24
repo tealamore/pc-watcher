@@ -153,5 +153,5 @@ class Watcher:
 
 def _explain(refusal: Refused) -> str:
     if refusal.status in (401, 403):
-        return f"{refusal}, so check assistant_key in config.toml"
+        return f"{refusal}, so check the key with: py -m pc_watcher setup"
     return str(refusal)

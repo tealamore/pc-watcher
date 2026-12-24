@@ -2,12 +2,14 @@ import json
 import logging
 import socket
 import threading
+import tracemalloc
 from datetime import timedelta
 
 import pytest
 
 from conftest import KEY
 from pc_watcher.assistant import Assistant
+from pc_watcher.settings import Settings
 from pc_watcher.watcher import ASK_AGAIN_SECONDS, Watcher
 from tools.fake_assistant import SETTINGS, FakeAssistant
 
@@ -123,7 +125,7 @@ def test_wrong_key_is_said_once_and_not_hammered(desktop, time, assistant, caplo
         watcher.step()
         time.pass_(5)
     assert assistant.calls == ["GET /v1/watcher/settings"]
-    assert caplog.text.count("check assistant_key") == 1
+    assert caplog.text.count("check the key") == 1
     assert "wrong" not in caplog.text
     time.pass_(ASK_AGAIN_SECONDS)
     watcher.step()
@@ -217,6 +219,28 @@ def test_titles_never_leave_and_are_never_logged(watcher, desktop, time, assista
     assert kinds(assistant) == ["other", "blocked"]
     everything = json.dumps(assistant.reports) + caplog.text
     assert "Sam" not in everything and "WINWORD" not in caplog.text
+
+
+def test_a_day_of_watching_does_not_use_more_and_more_memory(desktop, time):
+    class Deaf:
+        def send(self, report, timeout=5):
+            return 0
+
+    watcher = Watcher(desktop, Deaf(), settings=Settings(), now=lambda: time.now, monotonic=lambda: time.ticks)
+
+    def hours(count):
+        for look in range(count * 720):
+            desktop.show(GAME if look % 7 else WORD, f"title {look}")
+            watcher.step()
+            time.pass_(5)
+
+    tracemalloc.start()
+    hours(1)
+    before = tracemalloc.get_traced_memory()[0]
+    hours(24)
+    grown = tracemalloc.get_traced_memory()[0] - before
+    tracemalloc.stop()
+    assert grown < 20_000
 
 
 def test_two_runs_have_different_ids(desktop, time, assistant):

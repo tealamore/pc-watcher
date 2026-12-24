@@ -1,18 +1,23 @@
 """The Windows calls, on a real Windows desktop. Skipped anywhere else."""
+import ctypes
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 import pytest
 
 from conftest import KEY
+from pc_watcher import config
 from pc_watcher.front import identify
 from pc_watcher.settings import Settings
-from tools.fake_assistant import FakeAssistant
+from pc_watcher.watcher import ASLEEP_SECONDS
+from tools.fake_assistant import SETTINGS, FakeAssistant
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
 PROJECT = Path(__file__).resolve().parent.parent
@@ -104,47 +109,149 @@ def test_a_program_that_is_gone_or_protected_has_no_path():
     assert windows._program_path(0) is None
 
 
+class RunningWatcher:
+    """The whole program, set up and started the way you'd do it, reporting to a stand-in assistant."""
+
+    def __init__(self, folder):
+        self.fake = FakeAssistant(KEY, SETTINGS | {"poll_seconds": 1, "report_seconds": 5})
+        self.folder = folder / "pc-watcher"
+        self.environment = os.environ | {"LOCALAPPDATA": str(folder)}
+        config.save(config.Config(self.fake.url, KEY), self.folder / "config.toml")
+        pythonw = Path(sys.executable).with_name("pythonw.exe")
+        self.process = subprocess.Popen([pythonw, "-m", "pc_watcher"], cwd=PROJECT, env=self.environment)
+
+    def command(self, *arguments):
+        return subprocess.run([sys.executable, "-m", "pc_watcher", *arguments], cwd=PROJECT, env=self.environment,
+                              capture_output=True, text=True, timeout=30)
+
+    def usage(self):
+        """Memory in bytes, open handles and processor seconds, as Windows counts them."""
+        script = f"$p = Get-Process -Id {self.process.pid}; $p.PrivateMemorySize64, $p.HandleCount, $p.CPU"
+        out = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True)
+        memory, handles, processor = out.stdout.split()
+        return int(memory), int(handles), float(processor)
+
+    def close(self):
+        self.process.kill()
+        self.process.wait()
+        self.fake.close()
+
+
 @pytest.fixture
-def running_watcher(tmp_path):
-    """The whole program, started the way you'd start it, reporting to a stand-in assistant."""
-    fake = FakeAssistant(KEY)
-    config = PROJECT / "config.toml"
-    assert not config.exists(), "this test would overwrite your own config.toml"
-    config.write_text(f'assistant_url = "{fake.url}"\nassistant_key = "{KEY}"\n')
-    environment = os.environ | {"LOCALAPPDATA": str(tmp_path)}
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    process = subprocess.Popen([pythonw, "-m", "pc_watcher"], cwd=PROJECT, env=environment)
+def running(tmp_path):
+    watcher = RunningWatcher(tmp_path)
     try:
-        eventually(lambda: fake.reports)
-        yield fake, process, tmp_path / "pc-watcher" / "watcher.log"
+        eventually(lambda: watcher.fake.reports)
+        yield watcher
     finally:
-        process.kill()
-        process.wait()
-        config.unlink()
-        fake.close()
+        watcher.close()
 
 
-def test_the_whole_watcher_reports_a_game_then_stops_when_told(running_watcher, open_window):
-    fake, process, log = running_watcher
+def test_the_whole_watcher_reports_a_game_then_stops_when_told(running, open_window):
     open_window(r"steamapps\common\Fake Game\fakegame.exe", "Fake Game")
-    eventually(lambda: any(r["front"]["name"] == "Fake Game" for r in fake.reports))
-    second = subprocess.run([sys.executable, "-m", "pc_watcher"], cwd=PROJECT, capture_output=True, text=True)
+    eventually(lambda: any(r["front"]["name"] == "Fake Game" for r in running.fake.reports))
+    second = running.command()
     assert second.returncode == 1 and "already running" in second.stderr
-    stop = subprocess.run([sys.executable, "-m", "pc_watcher", "stop"], cwd=PROJECT, capture_output=True, text=True)
+    stop = running.command("stop")
     assert stop.returncode == 0, stop.stdout
-    assert process.wait(10) == 0
-    assert fake.reports[-1]["stopping"] is True
-    assert "Fake Game" not in log.read_text() and "fakegame" not in log.read_text()
+    assert running.process.wait(10) == 0
+    assert running.fake.reports[-1]["stopping"] is True
 
 
-def test_windows_shutting_down_gets_a_last_report(running_watcher):
-    fake, process, _ = running_watcher
+def test_nothing_private_is_left_on_the_disk(running, open_window):
+    running.fake.settings |= {"version": 2, "blocked_words": ["participant"]}
+    open_window("notes.exe", "Participant 14, Sam Lee")
+    eventually(lambda: running.fake.reports[-1]["front"]["kind"] == "blocked")
+    open_window("other.exe", "Letter to Sam Lee")
+    eventually(lambda: running.fake.reports[-1]["front"]["program"] == "other.exe")
+    running.command("stop")
+    assert "Sam Lee" not in str(running.fake.reports) and "Participant" not in str(running.fake.reports)
+    files = {file.name: file.read_text(encoding="utf-8") for file in running.folder.iterdir()}
+    assert set(files) == {"config.toml", "watcher.log"}
+    log = files["watcher.log"]
+    assert KEY not in log and "Sam Lee" not in log and "notes" not in log and "other.exe" not in log
+
+
+def test_the_assistant_goes_down_and_comes_back(running, open_window):
+    port = running.fake.port
+    running.fake.close()
+    open_window(r"steamapps\common\Fake Game\fakegame.exe", "Fake Game")
+    log = running.folder / "watcher.log"
+    eventually(lambda: "no reply from the assistant" in log.read_text())
+    time.sleep(3)
+    running.fake = FakeAssistant(KEY, running.fake.settings, port)
+    eventually(lambda: running.fake.reports)
+    assert running.fake.reports[0]["front"]["name"] == "Fake Game"
+    assert log.read_text().count("no reply from the assistant") == 1
+
+
+def test_running_for_a_while_then_sleeping(running, open_window):
+    """A minute at 5 times the normal pace, then frozen the way a sleeping PC freezes it."""
+    open_window(r"steamapps\common\Fake Game\fakegame.exe", "Fake Game")
+    eventually(lambda: running.fake.reports[-1]["front"]["name"] == "Fake Game")
+    time.sleep(10)
+    memory, handles, processor = running.usage()
+    time.sleep(60)
+    memory_later, handles_later, processor_later = running.usage()
+    print(f"\nmemory {memory} to {memory_later} bytes, handles {handles} to {handles_later}, "
+          f"processor {processor_later - processor:.2f} s in 60 s")
+    assert memory_later - memory < 3_000_000
+    assert handles_later - handles < 20
+    assert processor_later - processor < 1.2  # 2% of one core
+
+    started = running.fake.reports[-1]["front"]["since"]
+    handle = windows.kernel32.OpenProcess(0x0800, False, running.process.pid)  # PROCESS_SUSPEND_RESUME
+    nt = ctypes.WinDLL("ntdll")
+    assert nt.NtSuspendProcess(wintypes.HANDLE(handle)) == 0
+    time.sleep(ASLEEP_SECONDS + 5)
+    before = len(running.fake.reports)
+    assert nt.NtResumeProcess(wintypes.HANDLE(handle)) == 0
+    windows.CloseHandle(handle)
+    woke = eventually(lambda: [r for r in running.fake.reports[before:] if r["front"]["since"] > started])[0]
+    assert woke["front"]["since"] == woke["sent_at"]
+
+
+def test_looking_many_times_leaves_nothing_open():
+    count = wintypes.DWORD()
+
+    def handles():
+        windows.kernel32.GetProcessHandleCount(wintypes.HANDLE(-1), ctypes.byref(count))
+        return count.value
+
+    desktop = windows.Desktop()
+    desktop.window_in_front()
+    before = handles()
+    for _ in range(20_000):  # more than a day
+        if window := desktop.window_in_front():
+            window.read_title()
+        desktop.idle_seconds()
+    assert handles() - before < 10
+
+
+def test_other_accounts_cannot_read_the_key():
+    """In the real folder, because that's where Windows sets who can read what."""
+    path = config.folder().with_name("pc-watcher-test") / "config.toml"
+    try:
+        config.save(config.Config("http://127.0.0.1:8420", KEY), path)
+
+        def mentions(group):
+            return "SID Found" in subprocess.run(["icacls", path, "/findsid", group], capture_output=True, text=True).stdout
+
+        assert mentions("*S-1-5-18")          # Windows itself, so the check does find things
+        assert not mentions("*S-1-1-0")       # everyone
+        assert not mentions("*S-1-5-32-545")  # all users
+        assert not mentions("*S-1-5-11")      # anyone signed in
+    finally:
+        shutil.rmtree(path.parent)
+
+
+def test_windows_shutting_down_gets_a_last_report(running):
     window = windows.FindWindowW(windows.WINDOW_CLASS, None)
     windows.PostMessageW(window, windows.WM_ENDSESSION, 0, 0)  # called off: keep going
     time.sleep(1)
-    assert process.poll() is None and not fake.reports[-1]["stopping"]
+    assert running.process.poll() is None and not running.fake.reports[-1]["stopping"]
     windows.PostMessageW(window, windows.WM_ENDSESSION, 1, 0)
-    eventually(lambda: fake.reports[-1]["stopping"])
+    eventually(lambda: running.fake.reports[-1]["stopping"])
 
 
 def test_show_prints_reports_and_sends_nothing(open_window):
@@ -174,7 +281,7 @@ def test_autostart_file_starts_the_watcher(tmp_path):
 
     autostart("on")
     subprocess.run(["cmd", "/c", startup / "pc-watcher.cmd"], env=environment, check=True, timeout=30)
-    # There is no config.toml here, so it starts, says so in the log, and stops.
+    # Nothing was set up here, so it starts, says so in the log, and stops.
     log = tmp_path / "pc-watcher" / "watcher.log"
     eventually(lambda: log.exists() and "config.toml is missing" in log.read_text())
     autostart("off")

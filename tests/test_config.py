@@ -1,7 +1,7 @@
 import pytest
 
 from pc_watcher.autostart import script
-from pc_watcher.config import ConfigError, load
+from pc_watcher.config import ConfigError, load, make, save
 
 
 def write(tmp_path, url="http://127.0.0.1:8420", key="abc-123", encoding="utf-8"):
@@ -35,8 +35,14 @@ def test_addresses_that_would_not(tmp_path, url):
 
 
 def test_missing_file_says_what_to_do(tmp_path):
-    with pytest.raises(ConfigError, match="Copy config.example.toml"):
+    with pytest.raises(ConfigError, match="pc_watcher setup"):
         load(tmp_path / "config.toml")
+
+
+def test_what_is_saved_can_be_read_back(tmp_path):
+    config = make({"assistant_url": "https://a.example/x", "assistant_key": 'q"uo\\te#='})
+    save(config, tmp_path / "new folder" / "config.toml")
+    assert load(tmp_path / "new folder" / "config.toml") == config
 
 
 @pytest.mark.parametrize("key", ["", "  ", "two words", "k\u00e9y"])

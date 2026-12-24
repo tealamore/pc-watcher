@@ -1,17 +1,20 @@
 """The settings kept on this PC: where the assistant is, and the key for it.
 
-Everything else (times, games, the block list) comes from the assistant, see settings.py.
-The key is kept out of repr() so it never ends up in a log or a traceback.
+They live in your own Windows profile, which other accounts on the PC can't read, and never in
+this repository. Everything else (times, games, the block list) comes from the assistant, see
+settings.py. The key is kept out of repr() so it never ends up in a log or a traceback.
 """
 from __future__ import annotations
 
 import ipaddress
+import json
+import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from urllib.parse import urlsplit
 
-DEFAULT_PATH = Path(__file__).resolve().parent.parent / "config.toml"
+DEFAULT_ADDRESS = "http://127.0.0.1:8420"
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 
 
@@ -25,16 +28,31 @@ class Config:
     assistant_key: str = field(repr=False)
 
 
-def load(path: Path = DEFAULT_PATH) -> Config:
+def folder() -> Path:
+    return Path(os.environ["LOCALAPPDATA"]) / "pc-watcher"
+
+
+def load(path: Path) -> Config:
     try:
         # utf-8-sig, because Notepad can add a byte order mark that tomllib rejects.
         raw = tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        raise ConfigError(f"{path.name} is missing. Copy config.example.toml to {path.name} and fill it in.") from None
+        raise ConfigError(f"{path.name} is missing. Run: py -m pc_watcher setup") from None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError):
         # The parser's own message can quote the line, and the line can be the key.
-        raise ConfigError(f"{path.name} can't be read. Compare it with config.example.toml.") from None
+        raise ConfigError(f"{path.name} can't be read. Run: py -m pc_watcher setup") from None
+    return make(raw)
+
+
+def make(raw: dict) -> Config:
     return Config(assistant_url=_address(raw.get("assistant_url")), assistant_key=_key(raw, "assistant_key"))
+
+
+def save(config: Config, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Texts are written the same way in JSON and TOML, as long as they're plain ASCII.
+    lines = [f"{field.name} = {json.dumps(getattr(config, field.name))}\n" for field in fields(config)]
+    path.write_text("".join(lines), encoding="utf-8")
 
 
 def _key(raw: dict, name: str) -> str:
@@ -52,7 +70,7 @@ def _address(value: object) -> str:
         raise ConfigError("assistant_url is missing")
     parts = urlsplit(value.strip())
     host = parts.hostname
-    if parts.scheme not in ("http", "https") or not host or parts.query or parts.fragment or parts.username:
+    if not value.strip().isascii() or parts.scheme not in ("http", "https") or not host or parts.query or parts.fragment or parts.username:
         raise ConfigError("assistant_url must look like http://127.0.0.1:8420")
     if parts.scheme == "http" and not _private(host):
         # The key would cross the network unencrypted.

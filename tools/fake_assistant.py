@@ -11,6 +11,7 @@ import argparse
 import hmac
 import json
 import re
+import sys
 import threading
 import uuid
 from datetime import datetime
@@ -98,6 +99,11 @@ def _is_time(value: object) -> bool:
     return True
 
 
+class _Server(ThreadingHTTPServer):
+    # On Windows, the default would let a second server take over a port that's in use.
+    allow_reuse_address = sys.platform != "win32"
+
+
 class FakeAssistant:
     """Runs in a thread. `reports` holds what it accepted, and `answer_with` makes it fail."""
 
@@ -121,8 +127,9 @@ class FakeAssistant:
             def log_message(self, *args):
                 pass
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        self._server = _Server(("127.0.0.1", port), Handler)
+        self.port = self._server.server_port
+        self.url = f"http://127.0.0.1:{self.port}"
         threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     def close(self) -> None:
@@ -178,7 +185,7 @@ def _error(code: str, message: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="A stand-in for the assistant, to try the watcher with.")
-    parser.add_argument("--key", required=True, help="the same key as assistant_key in config.toml")
+    parser.add_argument("--key", required=True, help="the key you gave the watcher in its setup")
     parser.add_argument("--port", type=int, default=8420)
     parser.add_argument("--settings", type=Path, help="a JSON file with settings to hand to the watcher")
     options = parser.parse_args()

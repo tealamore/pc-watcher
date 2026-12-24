@@ -17,10 +17,14 @@ def turn(on: bool) -> str:
         file.unlink(missing_ok=True)
         return "The watcher won't start by itself any more."
     file.write_text(script(Path(sys.executable).with_name("pythonw.exe"), PROJECT), encoding="utf-8", newline="")
-    return f"The watcher will start when you sign in. To undo that, run autostart off, or delete {file}"
+    done = f"The watcher will start when you sign in. To undo that, run autostart off, or delete {file}"
+    if not PROJECT.is_relative_to(Path.home()):
+        done += (f"\nOther accounts on this PC may be able to change {PROJECT}, and so what starts. "
+                 "If you share this PC, move the folder inside your own user folder and run this again.")
+    return done
 
 
 def script(python: Path | str, project: Path | str) -> str:
     # In a .cmd file, % starts a variable unless it's doubled. chcp lets it read accents in a path.
     python, project = (str(path).replace("%", "%%") for path in (python, project))
-    return f'@echo off\r\nchcp 65001 >nul\r\nstart "" /d "{project}" "{python}" -m pc_watcher\r\n'
+    return f'@echo off\r\n"%SystemRoot%\\System32\\chcp.com" 65001 >nul\r\nstart "" /d "{project}" "{python}" -m pc_watcher\r\n'

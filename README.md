@@ -44,9 +44,9 @@ py -m pc_watcher show
 It prints each report and sends nothing. Start a game, switch between programs,
 and watch `front` change. Press Ctrl+C to stop.
 
-To see it talk to something, make up a key, put it in `config.toml` as below,
-and run this in a second terminal. It poses as the assistant and prints what it
-gets:
+To see it talk to something, make up a key, give it to the watcher with `setup`
+as below, and run this in a second terminal. It poses as the assistant and
+prints what it gets:
 
 ```
 py tools/fake_assistant.py --key YOUR_KEY
@@ -54,8 +54,9 @@ py tools/fake_assistant.py --key YOUR_KEY
 
 ## Run it
 
-1. Copy `config.example.toml` to `config.toml`. Put in the watcher's key for the
-   assistant. `config.toml` is never committed.
+1. Give it the assistant's address and its own key for it:
+   `py -m pc_watcher setup`. They're saved in `%LOCALAPPDATA%\pc-watcher`, which
+   other accounts on the PC can't read.
 2. Start it, and leave the window open: `py -m pc_watcher`
 3. Once that works, stop it with Ctrl+C and have it start by itself when you
    sign in: `py -m pc_watcher autostart on`
@@ -83,7 +84,7 @@ within about half a minute.
 ## Develop
 
 ```
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev.txt
 python -m pytest
 ```
 
