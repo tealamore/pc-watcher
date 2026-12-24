@@ -10,10 +10,11 @@ import secrets
 import sys
 import threading
 
-from . import autostart, config
+from . import autostart, config, version
 from .assistant import Assistant
 from .receiver import Receiver
 from .settings import Settings
+from .starter import CANNOT_RUN, STOPPED
 from .tabs import Tabs
 from .watcher import Watcher
 
@@ -42,28 +43,38 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     if command == "setup":
         return _setup()
-    if command == "autostart":
-        print(autostart.turn(parser.parse_args(arguments).when == "on"))
-        return 0
     from . import windows
 
+    if command == "autostart":
+        return _autostart(windows, parser.parse_args(arguments).when == "on")
     if command == "stop":
+        if (config.folder() / "versions").exists():
+            (config.folder() / "stop").touch()   # for the starter, in case the watcher just broke
         stopped = windows.stop_running()
-        print("The watcher isn't running now." if stopped else "The watcher didn't stop. End it in Task Manager.")
+        print("The watcher isn't running now." if stopped else
+              "The watcher didn't stop. In Task Manager, end every pythonw.exe.")
         return 0 if stopped else 1
     if command == "show":
         return _show(windows)
     _log_to_file()
     if windows.is_running():
         log.error("the watcher is already running")
-        return 1
+        return CANNOT_RUN
     try:
         settings = config.load(config.folder() / "config.toml")
     except config.ConfigError as e:
         log.error("%s", e)
-        return 1
-    log.info("started")
+        return CANNOT_RUN
+    log.info("started version %d", version.mine())
     return _watch(windows, Assistant(settings.assistant_url, settings.assistant_key), settings.addon_key)
+
+
+def _autostart(windows, on: bool) -> int:
+    if on and windows.is_running():
+        print("The watcher is running. Stop it first with: py -m pc_watcher stop", file=sys.stderr)
+        return 1
+    print(autostart.turn(on))
+    return 0
 
 
 def _setup() -> int:
@@ -117,7 +128,7 @@ def _watch(windows, assistant, addon_key: str | None, settings: Settings | None 
         if receiver:
             receiver.close()
     log.info("stopped")
-    return 0
+    return STOPPED
 
 
 def _log_to_console() -> None:

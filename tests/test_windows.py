@@ -155,7 +155,7 @@ def test_the_whole_watcher_reports_a_game_then_stops_when_told(running, open_win
     open_window(r"steamapps\common\Fake Game\fakegame.exe", "Fake Game")
     eventually(lambda: any(r["front"]["name"] == "Fake Game" for r in running.fake.reports))
     second = running.command()
-    assert second.returncode == 1 and "already running" in second.stderr
+    assert second.returncode == 3 and "already running" in second.stderr
     stop = running.command("stop")
     assert stop.returncode == 0, stop.stdout
     assert running.process.wait(10) == 0
@@ -296,19 +296,82 @@ def test_show_prints_reports_and_sends_nothing(open_window):
     assert first["front"]["name"] == "Fake Game"
 
 
-def test_autostart_file_starts_the_watcher(tmp_path):
-    startup = tmp_path / "Microsoft/Windows/Start Menu/Programs/Startup"
-    startup.mkdir(parents=True)
-    environment = os.environ | {"APPDATA": str(tmp_path), "LOCALAPPDATA": str(tmp_path)}
+def watcher_process():
+    process = wintypes.DWORD()
+    window = windows.FindWindowW(windows.WINDOW_CLASS, None)
+    windows.GetWindowThreadProcessId(window, ctypes.byref(process))
+    return process.value if window else None
 
-    def autostart(when):
-        subprocess.run([sys.executable, "-m", "pc_watcher", "autostart", when], cwd=PROJECT, env=environment, check=True)
 
-    autostart("on")
-    subprocess.run(["cmd", "/c", startup / "pc-watcher.cmd"], env=environment, check=True, timeout=30)
-    # Nothing was set up here, so it starts, says so in the log, and stops.
-    log = tmp_path / "pc-watcher" / "watcher.log"
-    eventually(lambda: log.exists() and "config.toml is missing" in log.read_text())
-    autostart("off")
-    autostart("off")
-    assert not list(startup.iterdir())
+@pytest.fixture
+def installed(tmp_path):
+    """Set up and installed the way the README says, in a user folder of its own with an odd name."""
+    class Installed:
+        user = tmp_path / "J\u00f3 & co 100% (x)"
+        home = user / "pc-watcher"
+        startup = user / "Microsoft/Windows/Start Menu/Programs/Startup"
+        environment = os.environ | {"APPDATA": str(user), "LOCALAPPDATA": str(user)}
+        fake = FakeAssistant(KEY, SETTINGS | {"poll_seconds": 1, "report_seconds": 5})
+
+        def command(self, *arguments, file=None):
+            return subprocess.run([sys.executable, *(["-I", file] if file else ["-m", "pc_watcher"]), *arguments],
+                                  cwd=PROJECT, env=self.environment, capture_output=True, text=True, timeout=30)
+
+        def sign_in(self):
+            subprocess.run(["cmd", "/c", self.startup / "pc-watcher.cmd"], env=self.environment, check=True, timeout=30)
+
+        def log(self, name):
+            file = self.home / name
+            return file.read_text(encoding="utf-8") if file.exists() else ""
+
+    pc = Installed()
+    pc.startup.mkdir(parents=True)
+    config.save(config.Config(pc.fake.url, KEY), pc.home / "config.toml")
+    on = pc.command("autostart", "on")
+    assert on.returncode == 0, on.stderr
+    yield pc
+    (pc.home / "stop").touch()
+    windows.stop_running()
+    time.sleep(1.5)   # for a starter between two tries to see that file
+    pc.fake.close()
+
+
+def test_signing_in_starts_it_and_it_comes_back_when_it_breaks(installed):
+    installed.sign_in()
+    eventually(lambda: installed.fake.reports)
+    assert "started version 0" in installed.log("watcher.log")
+    refused = installed.command("autostart", "on")
+    assert refused.returncode == 1 and "Stop it first" in refused.stderr
+    first = watcher_process()
+    subprocess.run(["taskkill", "/f", "/pid", str(first)], check=True, capture_output=True)
+    second = eventually(lambda: watcher_process(), 30)
+    assert second != first
+    eventually(lambda: len({report["run_id"] for report in installed.fake.reports}) == 2)
+    # Stopped is stopped, also through the installed copy.
+    stop = installed.command("stop", file=installed.home / "starter.py")
+    assert stop.returncode == 0 and "isn't running now" in stop.stdout
+    assert installed.fake.reports[-1]["stopping"] is True
+    time.sleep(13)
+    assert not windows.is_running()
+    assert installed.command("autostart", "on").returncode == 0   # over the old one
+    installed.command("autostart", "off")
+    installed.command("autostart", "off")
+    assert not list(installed.startup.iterdir())
+
+
+def test_a_broken_version_is_left_for_the_one_before(installed):
+    broken = installed.home / "versions" / "7" / "pc_watcher"
+    broken.mkdir(parents=True)
+    (broken / "__main__.py").write_text("raise SystemExit(1)")
+    installed.sign_in()
+    eventually(lambda: installed.fake.reports, 60)
+    assert "going back to version 0" in installed.log("starter.log")
+    assert installed.log("starter.json") == '{"bad": [7]}'
+
+
+def test_without_a_setup_it_says_so_and_ends(installed):
+    (installed.home / "config.toml").unlink()
+    installed.sign_in()
+    eventually(lambda: "config.toml is missing" in installed.log("watcher.log"))
+    time.sleep(13)
+    assert installed.log("watcher.log").count("config.toml is missing") == 1

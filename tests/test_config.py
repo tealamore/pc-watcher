@@ -63,8 +63,8 @@ def test_a_broken_file_does_not_show_the_key(tmp_path):
 
 
 def test_startup_file_copes_with_odd_folders():
-    text = script(r"C:\100% mine\pythonw.exe", "C:\\Users\\J\u00f3 & co\\pc-watcher")
-    assert 'start "" /d "C:\\Users\\J\u00f3 & co\\pc-watcher" "C:\\100%% mine\\pythonw.exe" -m pc_watcher\r\n' in text
+    text = script(r"C:\100% mine\pythonw.exe", "C:\\Users\\J\u00f3 & co\\pc-watcher\\starter.py")
+    assert ' "C:\\100%% mine\\pythonw.exe" -I "C:\\Users\\J\u00f3 & co\\pc-watcher\\starter.py"\r\n' in text
 
 
 def answer(monkeypatch, address="", key=""):
