@@ -15,7 +15,7 @@ GitHub builds it again after every change. These always lead to the newest one:
   is signed by Mozilla, so Firefox keeps it. It appears once you've done the
   [one-time setup](addon/README.md#one-time-setup-for-signing).
 - **[pc-watcher-tabs-unsigned.zip](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs-unsigned.zip)**
-  works now, but Firefox removes it whenever it restarts.
+  works without that setup, but Firefox removes it whenever it restarts.
 
 This repository is private, so sign in to GitHub first, or the links say "Not
 Found". [How to install either one](addon/README.md#install-it).
