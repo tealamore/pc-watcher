@@ -183,6 +183,16 @@ class Packing(unittest.TestCase):
         packed = json.loads(zipfile.ZipFile(self.file).read("manifest.json"))
         self.assertEqual(packed | {"version": 0}, source | {"version": 0})
 
+    def test_a_newer_build_replaces_an_older_one(self):
+        # Firefox does that only when the ID stays the same and the version is higher.
+        versions = []
+        for build in (9, 10, 123):
+            pack.pack(self.file, build)
+            packed = json.loads(zipfile.ZipFile(self.file).read("manifest.json"))
+            self.assertEqual(packed["browser_specific_settings"]["gecko"]["id"], GUID)
+            versions.append(tuple(int(number) for number in packed["version"].split(".")))
+        self.assertEqual(versions, sorted(set(versions)))
+
     def test_the_same_code_gives_the_same_file(self):
         pack.pack(self.file, 3)
         first = self.file.read_bytes()
@@ -247,6 +257,29 @@ class Signing(unittest.TestCase):
     def test_one_bad_moment_while_waiting(self):
         self.mozilla.answers = {"GET /api/v5/addons/upload/UUID/": 502}
         self.mozilla.trouble_left = 2
+        self.assertEqual(self.run_it()[0], 0)
+        self.assertTrue(self.signed.exists())
+
+    def test_a_reply_that_breaks_off(self):
+        whole = self.mozilla.send
+
+        def cut(request, status, reply):
+            request.send_response(status)
+            request.send_header("Content-Length", "5000")
+            request.end_headers()
+            request.wfile.write(b"{")
+            request.close_connection = True
+
+        self.mozilla.send = cut
+        code, said = self.run_it()
+        self.assertEqual(code, 0)
+        self.assertIn("no answer from Mozilla", said)
+        self.mozilla.send = lambda request, status, reply: (cut if isinstance(reply, bytes) else whole)(request, status, reply)
+        code, said = self.run_it()   # everything went well until the signed file itself
+        self.assertEqual(code, 0)
+        self.assertIn("no answer from Mozilla", said)
+        self.assertFalse(self.signed.exists())
+        self.mozilla.send = whole
         self.assertEqual(self.run_it()[0], 0)
         self.assertTrue(self.signed.exists())
 
@@ -409,6 +442,7 @@ class Workflow(unittest.TestCase):
                 self.assertNotIn("secrets.", text)
         self.assertNotIn("pull_request:", release)
         self.assertIn("if: github.ref == 'refs/heads/main'", release)
+        self.assertIn('--build "$GITHUB_RUN_NUMBER"', release)
         steps = [step for step in release.split("\n      - ") if "${{ secrets." in step.split("steps:")[-1]]
         self.assertEqual(len(steps), 1)
         self.assertNotIn("GH_TOKEN", steps[0])

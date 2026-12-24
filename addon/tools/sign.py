@@ -131,6 +131,8 @@ class Mozilla:
         try:
             with self._opener.open(request, timeout=60) as reply:
                 body = reply.read(LARGEST + 1)
+                if reply.length and len(body) <= LARGEST:
+                    raise http.client.IncompleteRead(body, reply.length)
         except urllib.error.HTTPError as e:
             with e:
                 said = e.read(2000).decode("utf-8", "replace")
