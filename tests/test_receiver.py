@@ -32,7 +32,7 @@ def port(tabs):
     while receiver.port is None:
         time.sleep(0.01)
     yield receiver.port
-    receiver.close()
+    threading.Thread(target=receiver.close).start()  # it can take half a second
 
 
 def call(port, method="POST", path="/tabs", body=LIST, **headers):
