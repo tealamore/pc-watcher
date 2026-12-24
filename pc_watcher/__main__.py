@@ -14,8 +14,9 @@ from . import autostart, config, version
 from .assistant import Assistant
 from .receiver import Receiver
 from .settings import Settings
-from .starter import CANNOT_RUN, STOPPED
+from .starter import CANNOT_RUN, START_AGAIN, STOPPED
 from .tabs import Tabs
+from .updates import Updates, installed
 from .watcher import Watcher
 
 log = logging.getLogger("pc_watcher")
@@ -35,6 +36,7 @@ def main(arguments: list[str] | None = None) -> int:
     commands.add_parser("setup", help="save the assistant's address and the keys")
     commands.add_parser("show", help="print what would be reported, and send nothing")
     commands.add_parser("stop", help="stop the watcher that is running")
+    commands.add_parser("check", help="see if this version can run here, which it does before an update")
     commands.add_parser("autostart", help="start by itself when you sign in").add_argument("when", choices=["on", "off"])
     command = parser.parse_args(arguments).command or "run"
 
@@ -56,6 +58,8 @@ def main(arguments: list[str] | None = None) -> int:
         return 0 if stopped else 1
     if command == "show":
         return _show(windows)
+    if command == "check":
+        return _check()
     _log_to_file()
     if windows.is_running():
         log.error("the watcher is already running")
@@ -74,6 +78,17 @@ def _autostart(windows, on: bool) -> int:
         print("The watcher is running. Stop it first with: py -m pc_watcher stop", file=sys.stderr)
         return 1
     print(autostart.turn(on))
+    return 0
+
+
+def _check() -> int:
+    """By now everything has been imported, so what's left is the setup."""
+    try:
+        config.load(config.folder() / "config.toml")
+    except config.ConfigError as e:
+        print(e, file=sys.stderr)
+        return CANNOT_RUN
+    print(f"Version {version.mine()} can run here.")
     return 0
 
 
@@ -122,13 +137,17 @@ def _watch(windows, assistant, addon_key: str | None, settings: Settings | None 
     if receiver:
         receiver.start()
     try:
-        Watcher(windows.Desktop(), assistant, tabs=tabs, settings=settings).run(stop)
+        watcher = Watcher(windows.Desktop(), assistant, tabs=tabs, settings=settings)
+        updates = Updates(assistant, config.folder(), version.mine(), watcher.quiet_for)
+        if installed():
+            updates.start(stop)
+        watcher.run(stop)
     finally:
         lifetime.finished()
         if receiver:
             receiver.close()
-    log.info("stopped")
-    return STOPPED
+    log.info("stopped, to start a newer version" if updates.restart else "stopped")
+    return START_AGAIN if updates.restart else STOPPED
 
 
 def _log_to_console() -> None:

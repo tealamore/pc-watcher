@@ -96,6 +96,15 @@ A small starter keeps it running. If the watcher breaks, it's started again. If 
 version breaks three times within 10 minutes, the starter goes back to the one
 before, and `starter.log` in the same folder says so.
 
+**It updates itself** once your assistant hands out new versions. It asks once an
+hour, and starts the new one when no game or video has been in front for 10 minutes.
+It never fetches anything from GitHub or anywhere else.
+
+An update is code that runs as you, so the watcher has to be sure that it's talking to
+your assistant. If other people have accounts on this PC, give it the assistant's
+`https://` address in `setup`, also when the assistant runs here. Without that, another
+account could pose as the assistant while yours is off.
+
 | To | Run |
 |---|---|
 | Stop it | `py -m pc_watcher stop` |
