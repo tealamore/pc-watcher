@@ -35,7 +35,8 @@ jobs:
       - name: A sound device that plays to nobody
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -q && sudo apt-get install -yq pulseaudio xvfb openbox
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends pulseaudio pulseaudio-utils openbox
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=nobody
           pactl set-default-sink nobody

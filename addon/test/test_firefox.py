@@ -130,12 +130,13 @@ class RealFirefox(unittest.TestCase):
         self.close_after()
         address = self.web.url("www.youtube.com", "a-sound")
         tab = self.watcher.sees(url=address, audible=True, muted=False, active=True)
+        print("the player:", self.firefox.run("return document.body.dataset.player ?? 'an audio file'"))
         self.assertEqual(tab["title"], "a sound")
         self.firefox.inside("win.gBrowser.selectedTab.toggleMuteAudio()")
         self.watcher.sees(url=address, muted=True)
         self.firefox.inside("win.gBrowser.selectedTab.toggleMuteAudio()")
         self.watcher.sees(url=address, audible=True, muted=False)
-        self.firefox.run("document.getElementById('a').pause()")
+        self.firefox.run("pause()")
         self.watcher.sees(url=address, audible=False)
         self.assertNotIn(b"secret-", self.watcher.arrived)
 
@@ -155,7 +156,7 @@ class RealFirefox(unittest.TestCase):
             self.firefox.open(self.web.url(site, path))
             self.close_after()
             eventually(lambda: len([tab for tab in self.watcher.lists[-1] if tab["blocked"]]) == before + 1)
-        for secret in (b"mybank", b"balance", b"articipant", b"q="):
+        for secret in (b"mybank", b"balance", b"articipant", b"search"):
             self.assertNotIn(secret, self.watcher.arrived)
 
     def test_private_windows_are_never_mentioned(self):

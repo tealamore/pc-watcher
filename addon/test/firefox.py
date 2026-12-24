@@ -37,6 +37,22 @@ PREFERENCES = {
     "browser.tabs.warnOnClose": False,
 }
 
+# A player. On a machine without a sound device, Firefox gives up on <audio> at once, but it
+# still plays a generated tone, and counts the tab as making sound.
+SOUND = """<audio id=a autoplay loop src=/tone.wav></audio><script>
+  const audio = document.getElementById('a');
+  let context = null;
+  audio.addEventListener('error', () => {
+    context = new AudioContext();
+    const tone = context.createOscillator();
+    tone.connect(context.destination);
+    tone.start();
+    context.resume();
+    document.body.dataset.player = 'generated';
+  });
+  function pause() { audio.pause(); context?.suspend(); }
+</script>"""
+
 
 def eventually(check, seconds=30):
     end = time.monotonic() + seconds
@@ -59,7 +75,7 @@ class Web:
                 if path == "/tone.wav":
                     return self._send("audio/wav", tone)
                 title = path.strip("/").replace("-", " ")
-                sound = "<audio id=a autoplay loop src=/tone.wav></audio>" if "sound" in path else ""
+                sound = SOUND if "sound" in path else ""
                 self._send("text/html", f"<!DOCTYPE html><title>{title}</title>{title}{sound}".encode())
 
             def _send(self, kind, data):
@@ -113,7 +129,8 @@ class Firefox:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         profile.mkdir(parents=True, exist_ok=True)
-        self._driver = subprocess.Popen([driver, "--port", str(port), "--allow-system-access", "--log", "fatal"])
+        self._driver = subprocess.Popen([driver, "--port", str(port), "--allow-system-access"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self._address = f"http://127.0.0.1:{port}"
         self._session = None
         try:
