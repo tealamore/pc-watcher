@@ -1,0 +1,37 @@
+name: Firefox add-on
+
+on:
+  pull_request:
+    paths: ["addon/**", "!addon/**/*.md", ".github/workflows/addon.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Linux, because its machines can be given a sound device, and cost half of what Windows does.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # v5.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: The add-on's logic
+        run: node --test "addon/test/*.test.js"
+      # Without a sound device, Firefox never counts a tab as making sound.
+      - name: A sound device that plays to nobody
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends pulseaudio pulseaudio-utils openbox
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=nobody
+          pactl set-default-sink nobody
+      - name: The add-on in a real Firefox
+        run: xvfb-run -a sh -c 'openbox & exec python -m unittest discover -s addon/test -v'
