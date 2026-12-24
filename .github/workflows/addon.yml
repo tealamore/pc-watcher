@@ -2,7 +2,7 @@ name: Firefox add-on
 
 on:
   pull_request:
-    paths: ["addon/**", "!addon/**/*.md", ".github/workflows/addon.yml"]
+    paths: ["addon/**", "!addon/**/*.md", ".github/workflows/addon*.yml"]
 
 permissions:
   contents: read

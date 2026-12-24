@@ -32,42 +32,59 @@ What it asks Firefox for: `tabs` to see addresses and titles, `storage` to keep
 its key, and `http://127.0.0.1/*` to reach the watcher. Firefox can't limit that
 last one to a single port, so the add-on limits itself.
 
-## Try it now, without signing
+## Install it
 
 You need Firefox 142 or newer, and the watcher.
 
+**The signed file** stays installed. Download
+[pc-watcher-tabs.xpi](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs.xpi)
+in Firefox and allow it to be installed. If Firefox only saves the file, open
+`about:addons`, then the gear menu, then **Install Add-on From File**. For a newer
+version, do the same again.
+
+**The unsigned file** is for trying it out before you've set up signing. Firefox
+removes it whenever it restarts.
+
+1. Download
+   [pc-watcher-tabs-unsigned.zip](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs-unsigned.zip).
+   Don't unpack it.
+2. Open `about:debugging` and choose **This Firefox**.
+3. Choose **Load Temporary Add-on** and pick the file.
+
+**Then give it its key,** once:
+
 1. Run `py -m pc_watcher setup` and copy the add-on's key that it shows.
-2. In Firefox, open `about:debugging#/runtime/this-firefox`.
-3. Choose **Load Temporary Add-on** and pick `manifest.json` in this folder.
-4. Open `about:addons`, then **PC watcher tabs**, then **Preferences**. Paste the
+2. Open `about:addons`, then **PC watcher tabs**, then **Preferences**. Paste the
    key and press **Save**. It says "Connected." once the watcher answers.
 
-Firefox drops a temporary add-on when it closes. After a restart, do steps 2 and
-3 again. It still has the key.
+It keeps the key when you load it again or install a newer version.
 
-## Keep it for good
+## One-time setup for signing
 
-Ordinary Firefox only keeps add-ons that Mozilla has signed, even your own. You
-need a Mozilla account, and only you can accept Mozilla's agreement.
+Ordinary Firefox only keeps add-ons that Mozilla has signed, even your own. Once
+this is done, GitHub has every new version signed by itself. The add-on stays off
+Mozilla's public site.
 
-1. In the main folder, pack the add-on:
+1. Sign in at Mozilla's [Developer Hub](https://addons.mozilla.org/developers/)
+   and accept its agreement, if it asks. It may also want two-step sign-in.
+2. On its [API keys page](https://addons.mozilla.org/en-US/developers/addon/api/key/),
+   generate credentials. Leave the page open.
+3. In another tab, open this repository's
+   [secrets](https://github.com/tealamore/pc-watcher/settings/secrets/actions) and
+   add two with **New repository secret**. Paste them there and nowhere else:
+   - `AMO_JWT_ISSUER`: the JWT issuer
+   - `AMO_JWT_SECRET`: the JWT secret
+4. On the [release page of Actions](https://github.com/tealamore/pc-watcher/actions/workflows/addon-release.yml),
+   choose **Run workflow**. That signs the newest build.
 
-   ```
-   git archive --format=zip -o pc-watcher-tabs.zip HEAD:addon manifest.json filter.js background.js options.html options.css options.js
-   ```
+The run waits for about 10 minutes. Mozilla says that signing can take up to 24
+hours, or longer if a person looks at the add-on. The run then ends without an
+error, and Mozilla emails you when it's signed. Choose **Run workflow** again after
+that, and the file appears. Until then, the link keeps leading to the last signed
+version.
 
-2. Go to Mozilla's [Add-on Developer Hub](https://addons.mozilla.org/developers/),
-   and choose **Submit a New Add-on**.
-3. Choose **On your own**. That keeps it off Mozilla's public site.
-4. Upload `pc-watcher-tabs.zip`. For the platform, choose Firefox and not Android.
-5. When it asks about source code, answer **No**, because nothing in it is
-   minified or generated.
-6. Wait for the email that says it's signed, and download the `.xpi` file.
-7. In `about:addons`, open the gear menu, choose **Install Add-on From File** and
-   pick the `.xpi` file.
-
-Mozilla gets this code, never your tabs. For a later version, raise `version` in
-`manifest.json` first.
+Mozilla gets this code, never your tabs. If the keys ever get out, revoke them on
+Mozilla's page and add new ones here.
 
 ## Develop
 
@@ -77,4 +94,11 @@ python -m unittest discover -s addon/test -v
 ```
 
 The first line tests the logic with a pretend Firefox. The second drives a real
-one, and needs geckodriver. GitHub runs both for every change to the add-on.
+one, and needs geckodriver. It also tests the release, with stand-ins for Mozilla
+and GitHub. GitHub runs both for every change to the add-on.
+
+`addon-release.yml` makes the files you download, after each merge that changes the
+add-on. `tools/pack.py` packs it, and gives each build its own version, because
+Mozilla signs a version only once. `tools/sign.py` has it signed, and checks that
+what comes back is exactly what was sent. Only that step sees the Mozilla keys, and
+only on `main`.

@@ -7,6 +7,19 @@ assistant only over the network. It stores nothing and decides nothing.
 Built from the "Game-time chore reminder" spec. The calls it makes are in the
 spec's section "The contract between the parts".
 
+## Download the Firefox add-on
+
+GitHub builds it again after every change. These always lead to the newest one:
+
+- **[pc-watcher-tabs.xpi](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs.xpi)**
+  is signed by Mozilla, so Firefox keeps it. It appears once you've done the
+  [one-time setup](addon/README.md#one-time-setup-for-signing).
+- **[pc-watcher-tabs-unsigned.zip](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs-unsigned.zip)**
+  works now, but Firefox removes it whenever it restarts.
+
+This repository is private, so sign in to GitHub first, or the links say "Not
+Found". [How to install either one](addon/README.md#install-it).
+
 ## What it sees and what it sends
 
 Every 5 seconds it checks which program is in front and how long ago you last
