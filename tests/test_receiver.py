@@ -146,18 +146,29 @@ def test_only_this_pc_can_reach_it(port):
 
 
 def test_callers_that_hang_do_not_block_the_add_on_for_long(port, monkeypatch):
-    monkeypatch.setattr(module._Handler, "timeout", 1)
+    monkeypatch.setattr(module, "SLOWEST", 1)
+    before = threading.active_count()
     hanging = [socket.create_connection(("127.0.0.1", port)) for _ in range(60)]
     for connection in hanging:
         try:
             connection.sendall(b"POST /tabs HTTP/1.1\r\n")
         except OSError:
             pass  # turned away already
-    assert threading.active_count() < 30
+    assert threading.active_count() - before <= 2 * module.MOST_AT_ONCE  # each call has a timer too
     time.sleep(1.5)
     assert call(port)[0] == 204
     for connection in hanging:
         connection.close()
+
+
+def test_a_caller_cannot_drag_it_out_byte_by_byte(port, monkeypatch):
+    monkeypatch.setattr(module, "SLOWEST", 1)
+    start = time.monotonic()
+    with socket.create_connection(("127.0.0.1", port)) as slow, pytest.raises(OSError):
+        while time.monotonic() - start < 5:
+            slow.sendall(b"P")
+            time.sleep(0.1)
+    assert time.monotonic() - start < 3
 
 
 def test_callers_that_leave_halfway(port):

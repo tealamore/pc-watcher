@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 
 PORT = 8421
 MAX_BODY = 256 * 1024
-SLOWEST = 10          # seconds a call may keep us waiting
+SLOWEST = 10          # seconds a whole call may take
 MOST_AT_ONCE = 8
 TRY_AGAIN_SECONDS = 10
 
@@ -53,17 +53,28 @@ class _Server(ThreadingHTTPServer):
         super().process_request(request, client_address)
 
     def process_request_thread(self, request, client_address) -> None:
+        # A socket's own timeout starts again with every byte, so a caller could drag it out.
+        cut = threading.Timer(SLOWEST, _hang_up, [request])
+        cut.daemon = True
+        cut.start()
         try:
             super().process_request_thread(request, client_address)
         finally:
+            cut.cancel()
             self._places.release()
 
     def handle_error(self, request, client_address) -> None:
         """The usual one prints a traceback, which could show what was sent."""
 
 
+def _hang_up(connection: socket.socket) -> None:
+    try:
+        connection.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # it's over already
+
+
 class _Handler(BaseHTTPRequestHandler):
-    timeout = SLOWEST
     server: _Server
 
     def do_GET(self) -> None:

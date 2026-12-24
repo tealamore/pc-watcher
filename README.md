@@ -86,6 +86,24 @@ Games that aren't on Steam, programs to ignore, the block list and the timings
 are the assistant's settings, not this program's. The watcher picks up a change
 within about half a minute.
 
+## Check it on your PC
+
+GitHub's test machines can't show these. Run `py -m pc_watcher show` and look at
+what it prints:
+
+1. **A real game:** `front` says `game` with the right name, and the game and its
+   anti-cheat don't complain.
+2. **A controller:** play for a few minutes without the keyboard or mouse. `front`
+   should stay `game`.
+3. **YouTube on each screen:** `playing` lists `youtube.com`. `in_front` is `true`
+   only when you've clicked on it last.
+4. **YouTube while you type somewhere else:** `in_front` is `false`, and
+   `idle_seconds` stays low.
+5. **Paused, muted, in a private window:** `playing` is empty.
+6. **Your real block list,** once the assistant has it: your bank shows up only as
+   `blocked`.
+7. **Sleep:** wake the PC with a game open. `since` starts again from now.
+
 ## The block list
 
 It's part of the assistant's settings:
