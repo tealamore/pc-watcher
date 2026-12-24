@@ -1,0 +1,94 @@
+"""python -m pc_watcher [show | stop | autostart on | autostart off]"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import logging.handlers
+import os
+import sys
+import threading
+from pathlib import Path
+
+from . import autostart, config
+from .assistant import Assistant
+from .settings import Settings
+from .watcher import Watcher
+
+log = logging.getLogger("pc_watcher")
+
+
+class Printer:
+    """Stands in for the assistant in `show`: prints each report and sends nothing."""
+
+    def send(self, report: dict, timeout: float = 5) -> None:
+        print(json.dumps(report, indent=2), flush=True)
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m pc_watcher", description="Watches this PC for the assistant.")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("run", help="watch and report to the assistant (the default)")
+    commands.add_parser("show", help="print what would be reported, and send nothing")
+    commands.add_parser("stop", help="stop the watcher that is running")
+    commands.add_parser("autostart", help="start by itself when you sign in").add_argument("when", choices=["on", "off"])
+    command = parser.parse_args(arguments).command or "run"
+
+    if sys.platform != "win32":
+        print("The watcher only runs on Windows.", file=sys.stderr)
+        return 1
+    if command == "autostart":
+        print(autostart.turn(parser.parse_args(arguments).when == "on"))
+        return 0
+    from . import windows
+
+    if command == "stop":
+        stopped = windows.stop_running()
+        print("The watcher isn't running now." if stopped else "The watcher didn't stop. End it in Task Manager.")
+        return 0 if stopped else 1
+    if command == "show":
+        _log_to_console()
+        print("Nothing is sent. Press Ctrl+C to stop.", flush=True)
+        return _watch(windows, Printer(), Settings())
+    _log_to_file()
+    if windows.is_running():
+        log.error("the watcher is already running")
+        return 1
+    try:
+        settings = config.load()
+    except config.ConfigError as e:
+        log.error("%s", e)
+        return 1
+    log.info("started")
+    return _watch(windows, Assistant(settings.assistant_url, settings.assistant_key), None)
+
+
+def _watch(windows, assistant, settings: Settings | None) -> int:
+    stop = threading.Event()
+    lifetime = windows.Lifetime(stop)
+    lifetime.start()
+    try:
+        Watcher(windows.Desktop(), assistant, settings=settings).run(stop)
+    finally:
+        lifetime.finished()
+    log.info("stopped")
+    return 0
+
+
+def _log_to_console() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+
+
+def _log_to_file() -> None:
+    """At startup there is no window to print to. Nothing logged says what you were doing."""
+    folder = Path(os.environ["LOCALAPPDATA"]) / "pc-watcher"
+    folder.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [
+        logging.handlers.RotatingFileHandler(folder / "watcher.log", maxBytes=500_000, backupCount=1, encoding="utf-8")]
+    if sys.stderr is not None:  # pythonw has none
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
