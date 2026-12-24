@@ -35,6 +35,8 @@ jobs:
         with:
           persist-credentials: false
 
+      # The run number makes each version higher than the last, so that Firefox takes it as an update.
+      # It starts again at 1 if this file is renamed. Then raise the version in addon/manifest.json.
       - name: Pack it
         if: github.event_name == 'push'
         run: python3 addon/tools/pack.py pc-watcher-tabs-unsigned.zip --build "$GITHUB_RUN_NUMBER"
