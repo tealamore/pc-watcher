@@ -84,7 +84,7 @@ def test_the_add_on_gets_through(port, tabs):
     ({"Content_Length": "9" * 5000}, 413),
     ({"Content_Length": "-1"}, 411),
     ({"Content_Length": "ten"}, 411),
-])
+], ids=lambda value: str(value)[:80])
 def test_what_is_refused(port, tabs, headers, status):
     got, body, _ = call(port, **headers)
     assert got == status
@@ -111,7 +111,8 @@ def test_other_calls_do_nothing(port, method, path):
     assert call(port, method, path)[0] == 404
 
 
-@pytest.mark.parametrize("body", [b"", b"{", b"\xff\xfe", b"[" * 100_000, b"null", b'{"tabs": 1}', b'{"tabs": [{}]}'])
+@pytest.mark.parametrize("body", [b"", b"{", b"\xff\xfe", b"[" * 100_000, b"null", b'{"tabs": 1}', b'{"tabs": [{}]}'],
+                         ids=["empty", "half", "not text", "deep", "null", "no list", "an empty tab"])
 def test_a_broken_body(port, tabs, body):
     assert call(port, body=body)[0] == 400
     assert tabs.current() == ()

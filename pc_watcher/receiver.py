@@ -155,6 +155,8 @@ class Receiver:
 
     def close(self) -> None:
         self._stop.set()
+        if self._server:
+            self._server.shutdown()
 
     def _run(self) -> None:
         said = False
@@ -168,7 +170,7 @@ class Receiver:
                 self._stop.wait(TRY_AGAIN_SECONDS)
                 continue
             log.info("listening for the Firefox add-on")
-            self._server.timeout = 0.5  # how often it checks whether to stop
+            # Always serve once it's open, because shutdown() waits for this to end.
             with self._server:
-                while not self._stop.is_set():
-                    self._server.handle_request()
+                self._server.serve_forever(poll_interval=0.5)
+            return

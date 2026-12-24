@@ -79,7 +79,7 @@ def test_watching_then_working_with_it_in_the_background(pc, open_window):
 
 
 def test_paused_is_not_playing(pc):
-    pc.firefox.run("document.getElementById('a').pause()")
+    pc.firefox.run("pause()")
     pc.reports(playing=[])
     pc.firefox.close_tab()
 
