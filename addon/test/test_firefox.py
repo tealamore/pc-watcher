@@ -186,13 +186,12 @@ class RealFirefox(unittest.TestCase):
     def test_hundreds_of_tabs_and_fast_switching(self):
         self.addCleanup(lambda: self.firefox.inside(
             "win.gBrowser.removeTabs(win.gBrowser.tabs.filter((tab) => tab.many), {animate: false})"))
-        result = self.firefox.inside("""
+        self.firefox.inside("""
             const triggeringPrincipal = Services.scriptSecurityManager.getSystemPrincipal();
             for (let i = 0; i < 400; i++) {
               const tab = win.gBrowser.addTab(`${args[0]}-${i}`, {triggeringPrincipal, inBackground: true, createLazyBrowser: i > 40});
               tab.many = true;
             }""", self.web.url("a.example", "many"))
-        self.assertNotIn("e", result)
         eventually(lambda: len(self.watcher.lists[-1]) >= 400, 60)
         start, before = time.monotonic(), len(self.watcher.lists)
         self.firefox.inside("""
@@ -227,7 +226,7 @@ class RealFirefox(unittest.TestCase):
             found = self.firefox.inside("""
                 const info = await ChromeUtils.requestProcInfo();
                 const own = info.children.find((child) => child.type === 'extension');
-                return [own.memory, own.cpuTime];""")["v"]
+                return [own.memory, own.cpuTime];""")
             return found[0], found[1] / 1e9
         self.firefox.open_sound(self.web.url("www.youtube.com", "long-sound"))
         self.close_after()

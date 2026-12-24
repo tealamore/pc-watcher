@@ -153,15 +153,17 @@ class Firefox:
         return self._do("POST", "/execute/sync", {"script": script, "args": list(arguments)})
 
     def inside(self, script, *arguments):
-        """In Firefox itself, with `win` as the browser window used last."""
+        """In Firefox itself, with `win` as the browser window used last. Returns what it returns."""
         self._do("POST", "/moz/context", {"context": "chrome"})
         try:
             find = "const win = Services.wm.getMostRecentWindow('navigator:browser');"
-            return self._do("POST", "/execute/async", {"script": f"""
+            result = self._do("POST", "/execute/async", {"script": f"""
                 const done = arguments[arguments.length - 1];
                 const args = arguments;
-                (async () => {{ {find} {script} }})().then((v) => done({{v}}), (e) => done({{e: String(e)}}));
+                (async () => {{ {find} {script} }})().then((value) => done({{value}}), (error) => done({{error: String(error)}}));
             """, "args": list(arguments)})
+            assert "error" not in result, result["error"]
+            return result.get("value")
         finally:
             self._do("POST", "/moz/context", {"context": "content"})
 
@@ -176,17 +178,19 @@ class Firefox:
         """Open a page that plays. Without a sound device, as on GitHub's Windows machines,
         Firefox refuses to play at all, so there it's told that the tab is making sound."""
         self.open(url, **options)
-        try:
-            eventually(lambda: self.inside("return win.gBrowser.selectedTab.soundPlaying")["v"], 5)
-            self.sound_is_real = True
-        except AssertionError:
-            self.sound_is_real = False
-            self.inside("win.gBrowser.selectedBrowser.audioPlaybackStarted()")
+        self.sound_is_real = eventually(lambda: self.run("""
+            const audio = document.getElementById('a');
+            return audio.error ? 'no' : audio.currentTime > 0.5 ? 'yes' : null;""")) == "yes"
+        if not self.sound_is_real:
+            self._pretend("DOMAudioPlaybackStarted")
+
+    def _pretend(self, event):
+        self.inside("win.gBrowser.selectedBrowser.dispatchEvent(new win.Event(args[0], {bubbles: true}))", event)
 
     def pause(self):
         self.run("document.getElementById('a').pause()")
         if not self.sound_is_real:
-            self.inside("win.gBrowser.selectedBrowser.audioPlaybackStopped()")
+            self._pretend("DOMAudioPlaybackStopped")
 
     def go(self, url):
         self._do("POST", "/url", {"url": url})
@@ -199,7 +203,7 @@ class Firefox:
 
     def open_private(self, url):
         """The way the menu does it."""
-        result = self.inside("""
+        self.inside("""
             const open = win.OpenBrowserWindow({private: true});
             await new Promise((done) => open.addEventListener('load', done, {once: true}));
             while (!open.gBrowserInit?.delayedStartupFinished) await new Promise((done) => open.setTimeout(done, 50));
@@ -207,7 +211,6 @@ class Firefox:
               {triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal()});
             open.focus();
         """, url)
-        assert "e" not in result, result
 
     def close_private(self):
         self.inside("""for (const w of Services.wm.getEnumerator('navigator:browser'))
