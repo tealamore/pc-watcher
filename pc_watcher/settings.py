@@ -73,6 +73,9 @@ def _sites(raw: dict, name: str) -> tuple[str, ...]:
 
 def _programs(raw: dict, name: str) -> frozenset[str]:
     def one(entry: str) -> str | None:
+        path = entry.replace("/", "\\").casefold()
+        if "\\" in path and not re.match(r"[a-z]:\\|\\\\|%", path) or ".exe\\" in path:
+            return None  # neither a file name nor a whole path, such as `signal.exe/slack.exe`
         program = program_name(entry)
         # Windows allows , and ; in a file name, but here they mean two programs in one entry.
         return None if re.search(r'[<>:"|?*,;\x00-\x1f]|\.exe.*\.exe$|^\.exe$', program) else program

@@ -1,10 +1,14 @@
 import json
 import logging
+import shutil
 import socket
+import ssl
+import subprocess
 import threading
 import time as clock
 import tracemalloc
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -159,8 +163,6 @@ def test_no_assistant_at_all(desktop, time, caplog):
 
 def test_a_redirect_is_not_followed_with_the_key(desktop, time, assistant):
     elsewhere = FakeAssistant(KEY)
-    from http.server import BaseHTTPRequestHandler, HTTPServer
-
     class Redirect(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(302)
@@ -178,25 +180,102 @@ def test_a_redirect_is_not_followed_with_the_key(desktop, time, assistant):
     assert elsewhere.calls == []
 
 
-@pytest.mark.parametrize("start", [b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n", b"HTTP/1.1 200 OK\r\nX: ", b""],
-                         ids=["body", "headers", "at once"])
-def test_a_reply_that_drips_in_is_cut_off(start):
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        def drip():
-            connection, _ = server.accept()
-            try:
-                connection.sendall(start)
-                while True:
-                    connection.sendall(b" ")
-                    clock.sleep(0.1)
-            except OSError:
-                pass
+OK = b"HTTP/1.1 200 OK\r\n"
 
-        threading.Thread(target=drip, daemon=True).start()
-        started = clock.monotonic()
-        with pytest.raises(Unreachable):
-            Assistant(f"http://127.0.0.1:{server.getsockname()[1]}", KEY).send({}, timeout=0.5)
-        assert clock.monotonic() - started < 2
+
+@pytest.fixture(scope="module")
+def certificate(tmp_path_factory):
+    """One made up for these tests. It's good for this PC only, and gone afterwards."""
+    if not shutil.which("openssl"):
+        pytest.skip("needs openssl to make a certificate")
+    folder = tmp_path_factory.mktemp("tls")
+    (folder / "how").write_text("[req]\ndistinguished_name=n\nx509_extensions=e\n[n]\n[e]\nsubjectAltName=IP:127.0.0.1\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=test", "-config",
+                    folder / "how", "-keyout", folder / "key", "-out", folder / "certificate"], check=True, capture_output=True)
+    return folder
+
+
+def dripping(start, tls=None):
+    """An assistant that says `start`, and then one byte every tenth of a second. Returns its port."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def drip():
+        with server:
+            connection, _ = server.accept()
+        try:
+            if tls:
+                connection = tls.wrap_socket(connection, server_side=True)
+            connection.sendall(start)
+            while True:
+                connection.sendall(b" ")
+                clock.sleep(0.1)
+        except OSError:
+            connection.close()
+
+    threading.Thread(target=drip, daemon=True).start()
+    return server.getsockname()[1]
+
+
+def assert_cut_off(address):
+    started = clock.monotonic()
+    with pytest.raises(Unreachable):
+        Assistant(address, KEY).send({}, timeout=0.5)
+    assert clock.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("secure", [False, True], ids=["http", "https"])
+@pytest.mark.parametrize("start", [
+    OK + b"Content-Length: 9999\r\n\r\n", OK + b"Connection: close\r\n\r\n", OK + b"Connection: close\r\nContent-Length: 9999\r\n\r\n",
+    b"HTTP/1.0 200 OK\r\n\r\n", b"HTTP/1.1 500 Oh\r\nConnection: close\r\n\r\n", OK + b"X: ", b"",
+], ids=["body", "body until it closes", "both", "old", "error", "headers", "at once"])
+def test_a_reply_that_drips_in_is_cut_off(start, secure, request, monkeypatch):
+    if not secure:
+        return assert_cut_off(f"http://127.0.0.1:{dripping(start)}")
+    folder = request.getfixturevalue("certificate")
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(folder / "certificate", folder / "key")
+    trusting = ssl.create_default_context(cafile=folder / "certificate")
+    monkeypatch.setattr(ssl, "create_default_context", lambda: trusting)
+    assert_cut_off(f"https://127.0.0.1:{dripping(start, server)}")
+
+
+def test_a_handshake_that_drips_in_is_cut_off():
+    # The start of a long https message, so that the rest is waited for.
+    assert_cut_off(f"https://127.0.0.1:{dripping(b'\x16\x03\x03\x3f\xff')}")
+
+
+def test_https_works_and_an_unknown_certificate_gets_nothing(certificate, monkeypatch):
+    heard = []
+
+    class Reply(BaseHTTPRequestHandler):
+        def do_POST(self):
+            heard.append(self.headers["Host"])
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"settings_version": 7}')
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Reply)
+    server.handle_error = lambda *args: None
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(certificate / "certificate", certificate / "key")
+    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    here = Assistant(f"https://127.0.0.1:{server.server_port}", KEY)
+    try:
+        with pytest.raises(Unreachable, match="SSLCertVerificationError"):
+            here.send({})
+        assert heard == []
+        trusting = ssl.create_default_context(cafile=certificate / "certificate")
+        monkeypatch.setattr(ssl, "create_default_context", lambda: trusting)
+        assert here.send({}) == 7
+        assert heard == [f"127.0.0.1:{server.server_port}"]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_the_address_can_have_a_folder(desktop, time):
