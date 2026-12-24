@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 
 PORT = 8421
 MAX_BODY = 256 * 1024
-SLOWEST = 10          # seconds a whole call may take
+SLOWEST = 10          # seconds of silence, and seconds for a whole call
 MOST_AT_ONCE = 8
 TRY_AGAIN_SECONDS = 10
 
@@ -53,7 +53,7 @@ class _Server(ThreadingHTTPServer):
         super().process_request(request, client_address)
 
     def process_request_thread(self, request, client_address) -> None:
-        # A socket's own timeout starts again with every byte, so a caller could drag it out.
+        # The timeout in setup() starts again with every byte, so a caller could drag it out.
         cut = threading.Timer(SLOWEST, _hang_up, [request])
         cut.daemon = True
         cut.start()
@@ -76,6 +76,11 @@ def _hang_up(connection: socket.socket) -> None:
 
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
+
+    def setup(self) -> None:
+        # Hanging up isn't enough by itself: on Windows it doesn't wake a call that is waiting.
+        self.timeout = SLOWEST
+        super().setup()
 
     def do_GET(self) -> None:
         self._answer("GET")
