@@ -1,0 +1,19 @@
+:root {
+  color-scheme: light dark;
+  font: message-box;
+}
+
+body {
+  max-width: 34rem;
+  margin: 1rem;
+}
+
+label {
+  display: block;
+  margin-bottom: 0.5rem;
+}
+
+input {
+  width: 20rem;
+  max-width: 100%;
+}
