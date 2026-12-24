@@ -182,15 +182,21 @@ class Firefox:
             const audio = document.getElementById('a');
             return audio.error ? 'no' : audio.currentTime > 0.5 ? 'yes' : null;""")) == "yes"
         if not self.sound_is_real:
-            self._pretend("DOMAudioPlaybackStarted")
+            time.sleep(2)  # until Firefox is done with the player that failed
+            self._pretend(True)
 
-    def _pretend(self, event):
-        self.inside("win.gBrowser.selectedBrowser.dispatchEvent(new win.Event(args[0], {bubbles: true}))", event)
+    def _pretend(self, playing):
+        """What Firefox's own window does when a tab's sound starts or stops."""
+        assert self.inside("""
+            const tab = win.gBrowser.selectedTab;
+            tab.toggleAttribute('soundplaying', args[0]);
+            win.gBrowser._tabAttrModified(tab, ['soundplaying']);
+            return tab.soundPlaying;""", playing) is playing
 
     def pause(self):
         self.run("document.getElementById('a').pause()")
         if not self.sound_is_real:
-            self._pretend("DOMAudioPlaybackStopped")
+            self._pretend(False)
 
     def go(self, url):
         self._do("POST", "/url", {"url": url})
