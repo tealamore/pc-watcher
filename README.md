@@ -28,10 +28,10 @@ seconds. A report looks like this:
 - **Only games and video sites have a name there.** For any other program or site,
   the assistant hears `other` or `browser` and nothing more. Going from one to
   another isn't reported at all.
-- **Firefox tabs** come from a small add-on in [addon](addon/README.md). The assistant hears which video sites are
-  making sound, and whether one is in front of you. The watcher uses a page's
-  title and address once, to find the site and check the block list, and then
-  lets go of them.
+- **Firefox tabs** come from a small add-on in [addon](addon/README.md). The
+  assistant hears which video sites are making sound, and whether one is in front
+  of you. The watcher uses a page's title and address once, to find the site and
+  check the block list, and then lets go of them.
 - **Blocked programs, sites and titles** are reported only as `blocked`.
 - **Private windows** are never seen.
 - **Keys:** it never knows which keys you press, only when the last input was.
@@ -65,8 +65,8 @@ py tools/fake_assistant.py --key YOUR_KEY
 
 ## Run it
 
-1. In the assistant's folder, make a key for the watcher:
-   `docker compose exec assistant python -m assistant.keys new watcher`
+1. In the assistant's folder, make a key for the watcher on this computer:
+   `docker compose exec assistant python -m assistant.keys new watcher pc`
 2. Give the watcher the assistant's address and that key:
    `py -m pc_watcher setup`. They're saved in `%LOCALAPPDATA%\pc-watcher`, which
    other accounts on the PC can't read. It also shows the key that the Firefox
@@ -82,6 +82,12 @@ After that it runs with no window.
 | Stop it | `py -m pc_watcher stop` |
 | Stop it starting by itself | `py -m pc_watcher autostart off` |
 | See if it's having trouble | open `%LOCALAPPDATA%\pc-watcher\watcher.log` |
+
+**On a second computer,** do the same there, with its own key, such as
+`new watcher laptop`. Each computer keeps its own settings and its own key for the
+Firefox add-on, so nothing is shared between them. Its address for the assistant
+is the assistant PC's Tailscale one, starting with `https://`, and that name has to
+be in `API_HOSTS` in the assistant's `.env`.
 
 The log says when it can't reach the assistant. It never says what you were doing.
 

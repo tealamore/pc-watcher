@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from conftest import KEY
+from conftest import KEY, FakeDesktop
 from pc_watcher.assistant import Assistant, Unreachable
 from pc_watcher.settings import Settings
 from pc_watcher.watcher import ASK_AGAIN_SECONDS, Watcher
@@ -284,8 +284,15 @@ def test_a_day_of_watching_does_not_use_more_and_more_memory(desktop, time):
     assert grown < 20_000
 
 
-def test_two_runs_have_different_ids(desktop, time, assistant):
-    desktop.show(WORD)
-    for _ in range(2):
-        make(desktop, time, assistant.url).step()
+def test_two_computers_can_report_at_the_same_time(time, assistant):
+    """A PC and a laptop, each with its own count of reports."""
+    pc, laptop = FakeDesktop(), FakeDesktop()
+    pc.show(GAME)
+    laptop.show(WORD)
+    watchers = [make(pc, time, assistant.url), make(laptop, time, assistant.url)]
+    for _ in range(3):
+        for watcher in watchers:
+            watcher.step()
+        time.pass_(30)
+    assert kinds(assistant) == ["game", "other"] * 3 and assistant.ignored == []
     assert len({r["run_id"] for r in assistant.reports}) == 2
