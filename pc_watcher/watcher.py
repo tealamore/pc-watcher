@@ -52,6 +52,7 @@ class Watcher:
         self._playing: dict[str, bool] = {}
         self._playing_since: dict[str, datetime] = {}
         self._looked_at: float | None = None
+        self._busy_at = monotonic()
         self._reported: object = None         # what the last report said, without its times
         self._reported_at: float | None = None
         self._settings_stale = settings is None
@@ -91,6 +92,10 @@ class Watcher:
         except Exception as e:
             self._note("look", f"unexpected error: {type(e).__name__}")
 
+    def quiet_for(self) -> float:
+        """Seconds since a game or a video was in front, or since the start."""
+        return self._monotonic() - self._busy_at
+
     def _look(self) -> object:
         now, tick = self._now(), self._monotonic()
         slept = self._looked_at is not None and tick - self._looked_at > ASLEEP_SECONDS
@@ -103,6 +108,8 @@ class Watcher:
         front = summary(seen, self._settings)
         if front != self._front or slept or self._front_since > now:
             self._front, self._front_since = front, now
+        if front.kind == "game" or front.site:
+            self._busy_at = tick
         before = {} if slept else self._playing_since
         self._playing_since = {site: min(before.get(site, now), now) for site in self._playing}
         return front, tuple(sorted(self._playing.items()))

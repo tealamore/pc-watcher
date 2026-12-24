@@ -20,6 +20,7 @@ from pc_watcher.front import identify
 from pc_watcher.receiver import PORT
 from pc_watcher.settings import Settings
 from pc_watcher.watcher import ASLEEP_SECONDS
+from tools.build import build
 from tools.fake_assistant import SETTINGS, FakeAssistant
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
@@ -358,6 +359,33 @@ def test_signing_in_starts_it_and_it_comes_back_when_it_breaks(installed):
     installed.command("autostart", "off")
     installed.command("autostart", "off")
     assert not list(installed.startup.iterdir())
+
+
+def test_it_updates_itself_but_not_during_a_game(installed, open_window, tmp_path):
+    # The same code, only less patient.
+    code = installed.home / "versions" / "0" / "pc_watcher" / "updates.py"
+    text = code.read_text()
+    faster = text.replace("FIRST, HOURLY, SOONER = 60, 3600, 300", "FIRST, HOURLY, SOONER = 1, 2, 2").replace("QUIET = 600", "QUIET = 3")
+    assert faster.count("= 1, 2, 2") == faster.count("QUIET = 3 ") == 1
+    code.write_text(faster)
+    installed.sign_in()
+    open_window(r"steamapps\common\Fake Game\fakegame.exe", "Fake Game")
+    eventually(lambda: installed.fake.reports and installed.fake.reports[-1]["front"]["name"] == "Fake Game")
+    build(tmp_path / "5.zip", 5, "1a2b3c4d5e" * 4)
+    installed.fake.build = (5, (tmp_path / "5.zip").read_bytes())
+    eventually(lambda: "version 5 is here" in installed.log("watcher.log"), 40)
+    time.sleep(8)
+    playing = installed.fake.reports[-1]["run_id"]
+    assert installed.fake.reports[0]["run_id"] == playing
+    open_window("notes.exe", "Notes")
+    eventually(lambda: "started version 5" in installed.log("watcher.log"), 30)
+    eventually(lambda: installed.fake.reports[-1]["run_id"] != playing)
+    assert [r["run_id"] for r in installed.fake.reports if r["stopping"]] == [playing]
+    assert "stopped, to start a newer version" in installed.log("watcher.log") and not installed.log("starter.log")
+    assert {folder.name for folder in (installed.home / "versions").iterdir()} == {"0", "5"}
+    # It knows its new number, and that it's an installed copy.
+    say = installed.command("check", file=installed.home / "starter.py")
+    assert say.stdout.strip() == "Version 5 can run here."
 
 
 def test_a_broken_version_is_left_for_the_one_before(installed):

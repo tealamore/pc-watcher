@@ -8,6 +8,7 @@ To try other settings, pass a file with --settings. The file holds the JSON in S
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import json
 import re
@@ -116,6 +117,8 @@ class FakeAssistant:
         self.calls: list[str] = []
         self.answer_with: dict[str, int] = {}   # path to status, such as {"/v1/state": 503}
         self.on_report = on_report
+        self.build: tuple[int, bytes] | None = None   # a newer watcher to hand out: its version and its zip file
+        self.offer: dict = {}                         # changes to what it says about that
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -142,14 +145,14 @@ class FakeAssistant:
         length = int(request.headers.get("Content-Length") or 0)
         body = request.rfile.read(min(length, MAX_BODY))
         status, reply = self._reply(f"{method} {request.path}", request.headers.get("Authorization", ""), length, body)
-        data = json.dumps(reply).encode()
+        data = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
         request.send_response(status)
-        request.send_header("Content-Type", "application/json")
+        request.send_header("Content-Type", "application/zip" if isinstance(reply, bytes) else "application/json")
         request.send_header("Content-Length", str(len(data)))
         request.end_headers()
         request.wfile.write(data)
 
-    def _reply(self, call: str, authorization: str, length: int, body: bytes) -> tuple[int, dict]:
+    def _reply(self, call: str, authorization: str, length: int, body: bytes) -> tuple[int, dict | bytes]:
         if call == "GET /v1/health":
             return 200, {"ok": True}
         forced = self.answer_with.get(call.split(" ")[1])
@@ -159,6 +162,13 @@ class FakeAssistant:
             return 401, _error("bad_key", "wrong key")
         if call == "GET /v1/watcher/settings":
             return 200, self.settings
+        if asked := re.fullmatch(r"GET /v1/updates/watcher\?have=(0|[1-9]\d*)", call):
+            if not self.build or self.build[0] <= int(asked[1]):
+                return 200, {"version": None}
+            number, build = self.build
+            return 200, {"version": number, "sha256": hashlib.sha256(build).hexdigest(), "size": len(build)} | self.offer
+        if self.build and call == f"GET /v1/updates/watcher/{self.build[0]}/file":
+            return 200, self.build[1]
         if call != "POST /v1/state":
             return 404, _error("not_found", "no such call")
         if length > MAX_BODY:
