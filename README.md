@@ -10,11 +10,14 @@ spec's section "The contract between the parts".
 ## Download the Firefox add-on
 
 **[pc-watcher-tabs-unsigned.zip](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs-unsigned.zip)**
-is always the newest build. GitHub makes a new one after every change.
+is the newest build. GitHub makes one after every change.
 
 - It's a test build. Firefox removes it whenever it restarts, and you load it again.
-  A signed one that stays, and updates itself, comes later.
-- This repository is private, so sign in to GitHub first, or the link says "Not
+- **[pc-watcher-tabs.xpi](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs.xpi)**
+  is the signed one, which stays and updates itself. It's there once you've done the
+  [one-time setup](addon/README.md#one-time-setup-for-signing). From then on both links
+  lead to the last build that Mozilla signed.
+- This repository is private, so sign in to GitHub first, or the links say "Not
   Found".
 
 [How to load it](addon/README.md#install-it).
