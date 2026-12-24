@@ -51,6 +51,26 @@ def test_ignore_list_comes_before_steam():
     assert look(path, ignored_programs=["wallpaper32"]).kind == "other"
 
 
+@pytest.mark.parametrize("path", [
+    r"D:\SteamLibrary\steamapps\common\wallpaper_engine\bin\ui32.exe", r"C:\Steam\steamapps\common\Wallpaper_Engine\wallpaper64.exe",
+    r"C:\Steam\steamapps\common\Lossless Scaling\LosslessScaling.exe",
+])
+def test_well_known_tools_from_steam_are_not_games(path):
+    front = look(path)
+    assert front.kind == "other" and summary(front, settings()) == Front("other")
+    # Your own list has the last word.
+    assert look(path, game_programs=[path]).kind == "game"
+
+
+def test_a_blocked_word_hides_a_tool_from_steam():
+    path = r"C:\Steam\steamapps\common\OBS Studio\bin\64bit\obs64.exe"
+    assert look(path, "PARTICIPANT 14", blocked_words=["participant"]) == BLOCKED
+
+
+def test_a_game_with_a_name_like_a_tool_is_a_game():
+    assert look(r"C:\Steam\steamapps\common\Blender Bros\game.exe").kind == "game"
+
+
 def test_block_list_comes_before_everything():
     assert look(WITCHER, blocked_programs=["witcher3"], game_programs=["witcher3"]) == BLOCKED
 
@@ -90,7 +110,9 @@ def test_only_games_and_video_sites_keep_their_names():
 @pytest.mark.parametrize("field, entry", [
     ("blocked_programs", "signal.exe, slack.exe"), ("blocked_programs", "signal.exe slack.exe"),
     ("blocked_programs", "signal; slack"), ("blocked_programs", "*"), ("blocked_programs", " .EXE"),
-    ("blocked_programs", "C:\\Apps\\"), ("game_programs", "a.exe,b.exe"), ("ignored_programs", "what?"),
+    ("blocked_programs", "C:\\Apps\\"),
+    ("blocked_programs", "signal.exe/slack.exe"), ("blocked_programs", "signal/slack"), ("blocked_programs", "signal.exe\\slack.exe"),
+    ("blocked_programs", "C:\\a\\signal.exe/D:\\b\\slack.exe"), ("game_programs", "a.exe,b.exe"), ("ignored_programs", "what?"),
     ("blocked_words", "thesis\ngrades"),
 ])
 def test_an_entry_that_cannot_work_is_refused_and_not_repeated(field, entry):

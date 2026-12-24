@@ -4,7 +4,9 @@ from __future__ import annotations
 import http.client
 import json
 import socket
+import ssl
 import threading
+import time
 from urllib.parse import urlsplit
 
 from .settings import Settings, SettingsError, parse
@@ -34,7 +36,7 @@ class Assistant:
 
     def __init__(self, url: str, key: str):
         parts = urlsplit(url)
-        self._connect = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+        self._https = parts.scheme == "https"
         self._address = (parts.hostname, parts.port)
         self._folder = parts.path
         self._key = key
@@ -55,12 +57,25 @@ class Assistant:
         headers = {"Authorization": f"Bearer {self._key}"}
         if body is not None:
             headers["Content-Type"] = "application/json"
-        connection = self._connect(*self._address, timeout=timeout)
-        # The connection's own timeout starts again with every byte that arrives.
-        cut = threading.Timer(timeout, _hang_up, [connection])
-        cut.daemon = True
-        cut.start()
+        end = time.monotonic() + timeout
+        if self._https:
+            tls = ssl.create_default_context()
+            connection = http.client.HTTPSConnection(*self._address, timeout=timeout, context=tls)
+        else:
+            tls = None
+            connection = http.client.HTTPConnection(*self._address, timeout=timeout)
+        cut = line = None
         try:
+            http.client.HTTPConnection.connect(connection)   # https is added below, once it can be cut off
+            # The connection's own timeout starts again with every byte that arrives, so one more
+            # limit is needed for all of it. It holds the line by a handle of its own, because
+            # http.client lets go of the socket halfway when the reply says `Connection: close`.
+            line = connection.sock.dup()
+            cut = threading.Timer(max(0, end - time.monotonic()), _hang_up, [line])
+            cut.daemon = True
+            cut.start()
+            if tls:
+                connection.sock = tls.wrap_socket(connection.sock, server_hostname=self._address[0])
             connection.request(method, self._folder + path, None if body is None else json.dumps(body), headers)
             reply = connection.getresponse()
             if 400 <= reply.status < 500:
@@ -71,13 +86,15 @@ class Assistant:
         except (OSError, ValueError, RecursionError, http.client.HTTPException) as e:
             raise Unreachable(type(e).__name__) from None
         finally:
-            cut.cancel()
+            if cut:
+                cut.cancel()
             connection.close()
+            if line:
+                line.close()
 
 
-def _hang_up(connection: http.client.HTTPConnection) -> None:
+def _hang_up(line: socket.socket) -> None:
     try:
-        # Not the connection's own shutdown, which would also tidy up https while it's in use.
-        socket.socket.shutdown(connection.sock, socket.SHUT_RDWR)
-    except (OSError, TypeError):
-        pass  # not connected yet, or over already
+        line.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # over already

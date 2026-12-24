@@ -10,6 +10,14 @@ from .settings import Settings, program_name
 from .tabs import Tab
 
 STEAM_GAME = re.compile(r"\\steamapps\\common\\([^\\]+)\\", re.IGNORECASE)
+# Steam sells more than games. What's what is only in a file of its own that has no documentation
+# and has changed twice since 2022, so the best known tools are listed here by their folder in Steam.
+STEAM_TOOLS = frozenset(name.casefold() for name in (
+    "wallpaper_engine", "Aseprite", "Blender", "Borderless Gaming", "Crosshair X", "DisplayFusion", "Fences",
+    "fpsVR", "Godot Engine", "Krita", "Lossless Scaling", "OBS Studio", "RPG Maker MV", "RPG Maker MZ",
+    "RPG Maker VX Ace", "ShareX", "Soundpad", "SourceFilmmaker", "Start11", "SteamVR", "3DMark",
+    "Virtual Desktop", "VoiceAttack", "VTube Studio", "XSOverlay",
+))
 FIREFOX = "firefox.exe"
 # Their titles are never read: Windows would show pages from private windows.
 BROWSERS = frozenset({
@@ -54,6 +62,8 @@ def identify(window: Window | None, settings: Settings, tabs: Iterable[Tab] = ()
     name = re.sub(r"\.exe$", "", program, flags=re.IGNORECASE)
     if key not in settings.ignored_programs:
         steam = STEAM_GAME.search(window.path)
+        if steam and steam.group(1).casefold() in STEAM_TOOLS:
+            steam = None
         if steam or key in settings.game_programs:
             # A game's title isn't read either. The watcher stays out of games as far as it can.
             return Front("game", program, steam.group(1) if steam else name)

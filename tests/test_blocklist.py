@@ -41,6 +41,8 @@ def test_however_you_type_a_site(entry):
     ("m\u00fcnchen.de", "xn--mnchen-3ya.de"), ("M\u00dcNCHEN.de", "xn--mnchen-3ya.de"),
     ("stra\u00dfe.de", "xn--strae-oqa.de"), ("https://www.stra\u00dfe.de/x", "xn--strae-oqa.de"),
     ("10.0.0.5", "10.0.0.5"), ("[2001:db8::1]", "2001:db8::1"), ("my_site.example", "my_site.example"), ("MyBank", "mybank"),
+    ("[2001:0DB8:0::01]", "2001:db8::1"), ("\u03a3\u0391\u03a3.gr", "xn--mxa9ab.gr"), ("a.\u03a3\u0391\u03a3", "a.xn--mxa9ab"), ("https://mybank.com/a.b/c.html", "mybank.com"),
+    ("mybank.com/login?next=chase.com", "mybank.com"), ("4chan.org", "4chan.org"), ("123.example", "123.example"),
 ])
 def test_names_the_way_firefox_writes_them(entry, name):
     assert site_name(entry) == name
@@ -49,6 +51,8 @@ def test_names_the_way_firefox_writes_them(entry, name):
 @pytest.mark.parametrize("entry", [
     "https://", "/", "http://[", "\u00fc" * 80, "a" * 64 + ".com", "mybank.com, chase.com", "mybank.com chase.com", "mybank.com;",
     "mybank,com", "mybank.com|chase.com", "mybank..com", "my*bank.com", "*", "mybank.com\nchase.com", "mybank.com:chase.com", "\u2603.com",
+    "STRA\u1e9eE.de", "http", "https", "https:/mybank.com", "http//mybank.com", "https//mybank.com", "http:mybank.com", "https:mybank.com", "mybank.com/chase.com",
+    "10.0.0.05", "010.0.0.5", "10.0.0.256", "10.5", "10.0.0.0x5", "::1", "[::ffff:10.0.0.5]", "[::ffff:a00:5]:80x",
 ], ids=ascii)
 def test_an_entry_that_is_no_site_is_never_quietly_skipped(entry):
     for field in ("blocked_sites", "video_sites"):

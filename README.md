@@ -21,7 +21,8 @@ seconds. A report looks like this:
 }
 ```
 
-- **Games:** anything in a Steam library, plus the programs on your list.
+- **Games:** anything in a Steam library, plus the programs on your list. Well-known
+  tools from Steam, such as Wallpaper Engine, [don't count](#not-a-game).
 - **Window titles** are read only to check them against your blocked words. They
   are never sent, saved or logged. The titles of games and browsers aren't read
   at all.
@@ -113,6 +114,13 @@ what it prints:
    `blocked`.
 7. **Sleep:** wake the PC with a game open. `since` starts again from now.
 
+## Not a game
+
+Steam sells tools, too. The best known ones are left out already: they're in
+`STEAM_TOOLS` in [front.py](pc_watcher/front.py). For any other, add its file name,
+such as `sometool.exe`, to `ignored_programs` in the assistant's settings. If one of
+those tools should count after all, add it to `game_programs`.
+
 ## The block list
 
 It's part of the assistant's settings:
@@ -122,7 +130,8 @@ It's part of the assistant's settings:
 - **Words** are looked for in titles and in page addresses, in any case.
 - **Programs** go by file name, such as `outlook.exe`.
 
-Put one site or program in each entry. If an entry can't work, the watcher keeps
+Put one site or program in each entry, such as `mybank.com` or a whole address
+starting with `https://`. If an entry can't work, the watcher keeps
 the last list that did, and its log says which entry it is.
 
 A YouTube video with a blocked word in its title doesn't count as playing.
