@@ -71,7 +71,7 @@ def nothing_private_got_out(pc):
 
 
 def test_watching_then_working_with_it_in_the_background(pc, open_window):
-    pc.firefox.open(pc.web.url("www.youtube.com", "sam-lee-sound?v=secret"))
+    pc.firefox.open_sound(pc.web.url("www.youtube.com", "sam-lee-sound?v=secret"))
     pc.reports(kind="browser", site="youtube.com", playing=[("youtube.com", True)])
     # Another window comes to the front, and Firefox plays on.
     open_window(r"steamapps\common\Fake Game\fakegame.exe", "Fake Game")
@@ -79,7 +79,7 @@ def test_watching_then_working_with_it_in_the_background(pc, open_window):
 
 
 def test_paused_is_not_playing(pc):
-    pc.firefox.run("pause()")
+    pc.firefox.pause()
     pc.reports(playing=[])
     pc.firefox.close_tab()
 
@@ -126,7 +126,7 @@ def test_nothing_else_answers_without_the_key():
 
 
 def test_closing_firefox_ends_the_video(pc):
-    pc.firefox.open(pc.web.url("www.youtube.com", "last-sound"))
+    pc.firefox.open_sound(pc.web.url("www.youtube.com", "last-sound"))
     pc.reports(playing=[("youtube.com", True)])
     pc.firefox.close()
     pc.reports(100, playing=[])

@@ -25,7 +25,7 @@ seconds. A report looks like this:
 - **Window titles** are read only to check them against your blocked words. They
   are never sent, saved or logged. The titles of games and browsers aren't read
   at all.
-- **Firefox tabs** come from a small add-on. The assistant hears which site is in
+- **Firefox tabs** come from a small add-on in [addon](addon/README.md). The assistant hears which site is in
   front of you, such as `github.com`, and which video sites are making sound. It
   never gets a page's title or address. The watcher uses those once, to find the
   site and check the block list, and then lets go of them.
@@ -62,12 +62,14 @@ py tools/fake_assistant.py --key YOUR_KEY
 
 ## Run it
 
-1. Give it the assistant's address and its own key for it:
+1. In the assistant's folder, make a key for the watcher:
+   `docker compose exec assistant python -m assistant.keys new watcher`
+2. Give the watcher the assistant's address and that key:
    `py -m pc_watcher setup`. They're saved in `%LOCALAPPDATA%\pc-watcher`, which
    other accounts on the PC can't read. It also shows the key that the Firefox
    add-on needs.
-2. Start it, and leave the window open: `py -m pc_watcher`
-3. Once that works, stop it with Ctrl+C and have it start by itself when you
+3. Start it, and leave the window open: `py -m pc_watcher`
+4. Once that works, stop it with Ctrl+C and have it start by itself when you
    sign in: `py -m pc_watcher autostart on`
 
 After that it runs with no window.
