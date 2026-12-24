@@ -44,6 +44,7 @@ f.give_key("a-key-that-stays"); time.sleep(1)
 UPDATE = LOOK + """const i = await new Promise((done) => a.findUpdates({onUpdateAvailable: (_, i) => done(i), onNoUpdateAvailable: () => done('no update'),
   onUpdateFinished: (_, e) => e && done('error ' + e)}, AddonManager.UPDATE_WHEN_PERIODIC_UPDATE));
 if (typeof i === 'string') return i; try { await i.install(); return 'installed ' + i.version; } catch (e) { return 'refused, error ' + i.error; }"""
+f.open("about:blank")   # updating closes the add-on's own page
 good[0] = False; print("wrong hash:", f.inside(UPDATE, ID), state()[0], flush=True)
 good[0] = True; calls.clear(); print("right hash:", f.inside(UPDATE, ID), flush=True); time.sleep(2)
 print("after", state(), "calls", calls, flush=True)
