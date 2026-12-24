@@ -1,0 +1,250 @@
+import json
+import logging
+import socket
+import threading
+import tracemalloc
+from datetime import timedelta
+
+import pytest
+
+from conftest import KEY
+from pc_watcher.assistant import Assistant
+from pc_watcher.settings import Settings
+from pc_watcher.watcher import ASK_AGAIN_SECONDS, Watcher
+from tools.fake_assistant import SETTINGS, FakeAssistant
+
+GAME = r"C:\Steam\steamapps\common\Hades\Hades.exe"
+WORD = r"C:\Office\WINWORD.EXE"
+
+
+@pytest.fixture
+def watcher(desktop, time, assistant):
+    return make(desktop, time, assistant.url)
+
+
+def make(desktop, time, url, key=KEY):
+    return Watcher(desktop, Assistant(url, key), now=lambda: time.now, monotonic=lambda: time.ticks)
+
+
+def kinds(assistant):
+    return [report["front"]["kind"] for report in assistant.reports]
+
+
+def test_starting_a_game_is_reported_at_once_and_keeps_its_start(watcher, desktop, time, assistant):
+    desktop.show(WORD)
+    watcher.step()
+    time.pass_(5)
+    desktop.show(GAME)
+    desktop.idle = 3
+    watcher.step()
+    time.pass_(30)
+    watcher.step()
+    first, second = assistant.reports[1:]
+    assert first["front"] == {"kind": "game", "program": "Hades.exe", "name": "Hades", "site": None,
+                              "since": "2026-12-24T00:10:05Z"}
+    assert first["idle_seconds"] == 3 and first["playing"] == [] and first["stopping"] is False
+    assert second["front"] == first["front"]
+    assert [r["seq"] for r in assistant.reports] == [1, 2, 3]
+
+
+def test_nothing_new_is_reported_every_30_seconds_only(watcher, desktop, time, assistant):
+    desktop.show(WORD)
+    for _ in range(13):  # one minute, looking every 5 seconds
+        desktop.idle += 5
+        watcher.step()
+        time.pass_(5)
+    assert len(assistant.reports) == 3
+
+
+def test_nothing_is_reported_before_the_block_list_is_known(watcher, desktop, time, assistant):
+    desktop.show(WORD)
+    assistant.answer_with["/v1/watcher/settings"] = 503
+    for _ in range(3):
+        watcher.step()
+        time.pass_(5)
+    watcher.say_goodbye()
+    assert not any("/v1/state" in call for call in assistant.calls)
+    assistant.answer_with.clear()
+    watcher.step()
+    assert kinds(assistant) == ["other"]
+
+
+def test_broken_settings_never_replace_the_block_list(watcher, desktop, time, assistant):
+    assistant.settings["blocked_programs"] = ["winword"]
+    desktop.show(WORD)
+    watcher.step()
+    assistant.settings = SETTINGS | {"version": 2, "blocked_programs": None}
+    for _ in range(4):
+        time.pass_(30)
+        watcher.step()
+    assert set(kinds(assistant)) == {"blocked"}
+
+
+def test_a_new_block_list_applies_at_the_next_look(watcher, desktop, time, assistant):
+    desktop.show(WORD)
+    watcher.step()
+    assistant.settings |= {"version": 2, "blocked_programs": ["winword"]}
+    time.pass_(30)
+    watcher.step()   # hears that there are newer settings
+    time.pass_(5)
+    watcher.step()
+    assert kinds(assistant) == ["other", "other", "blocked"]
+    assert assistant.reports[-1]["front"]["program"] is None
+    assert assistant.calls.count("GET /v1/watcher/settings") == 2
+
+
+def test_when_the_assistant_comes_back_it_gets_only_the_latest(watcher, desktop, time, assistant):
+    desktop.show(WORD)
+    watcher.step()
+    assistant.answer_with["/v1/state"] = 503
+    for path in (GAME, WORD, GAME):
+        time.pass_(5)
+        desktop.show(path)
+        watcher.step()
+    assistant.answer_with.clear()
+    time.pass_(5)
+    watcher.step()
+    assert kinds(assistant) == ["other", "game"]
+    assert assistant.reports[-1]["front"]["since"] == "2026-12-24T00:10:15Z"
+
+
+def test_a_refused_report_is_not_sent_again(watcher, desktop, time, assistant):
+    desktop.show(WORD)
+    watcher.step()
+    assistant.answer_with["/v1/state"] = 400
+    desktop.show(GAME)
+    for _ in range(5):
+        time.pass_(5)
+        watcher.step()
+    assert assistant.calls.count("POST /v1/state") == 2
+
+
+def test_wrong_key_is_said_once_and_not_hammered(desktop, time, assistant, caplog):
+    watcher = make(desktop, time, assistant.url, key="wrong")
+    for _ in range(10):
+        watcher.step()
+        time.pass_(5)
+    assert assistant.calls == ["GET /v1/watcher/settings"]
+    assert caplog.text.count("check the key") == 1
+    assert "wrong" not in caplog.text
+    time.pass_(ASK_AGAIN_SECONDS)
+    watcher.step()
+    assert len(assistant.calls) == 2
+
+
+def test_no_assistant_at_all(desktop, time, caplog):
+    with socket.socket() as taken:   # a port nothing answers on
+        taken.bind(("127.0.0.1", 0))
+        watcher = make(desktop, time, f"http://127.0.0.1:{taken.getsockname()[1]}")
+        for _ in range(5):
+            watcher.step()
+    assert caplog.text.count("no reply from the assistant") == 1
+
+
+def test_a_redirect_is_not_followed_with_the_key(desktop, time, assistant):
+    elsewhere = FakeAssistant(KEY)
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", elsewhere.url + self.path)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    make(desktop, time, f"http://127.0.0.1:{server.server_port}").step()
+    server.server_close()
+    elsewhere.close()
+    assert elsewhere.calls == []
+
+
+def test_sleep_does_not_count_as_playing(watcher, desktop, time, assistant):
+    desktop.show(GAME)
+    watcher.step()
+    time.pass_(8 * 3600)
+    watcher.step()
+    assert assistant.reports[-1]["front"]["since"] == assistant.reports[-1]["sent_at"]
+
+
+def test_a_clock_set_back_never_gives_a_start_in_the_future(watcher, desktop, time, assistant):
+    desktop.show(GAME)
+    watcher.step()
+    time.now -= timedelta(hours=1)
+    time.ticks += 30
+    watcher.step()
+    assert assistant.reports[-1]["front"]["since"] <= assistant.reports[-1]["sent_at"]
+
+
+def test_the_last_report_says_stopping(watcher, desktop, assistant):
+    desktop.show(GAME)
+    stop = threading.Event()
+    thread = threading.Thread(target=watcher.run, args=(stop,))
+    thread.start()
+    while not assistant.reports:
+        pass
+    stop.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    assert [r["stopping"] for r in assistant.reports] == [False, True]
+
+
+def test_an_error_while_looking_does_not_end_the_watching(watcher, desktop, assistant, caplog):
+    desktop.window = OSError("C:\\students\\grades.xlsx")
+    assistant.settings["poll_seconds"] = 1
+    stop = threading.Event()
+    thread = threading.Thread(target=watcher.run, args=(stop,))
+    thread.start()
+    while "unexpected error" not in caplog.text:
+        pass
+    desktop.show(GAME)
+    while not assistant.reports:
+        assert thread.is_alive()
+    stop.set()
+    thread.join(5)
+    assert "grades" not in caplog.text
+
+
+def test_titles_never_leave_and_are_never_logged(watcher, desktop, time, assistant, caplog):
+    caplog.set_level(logging.DEBUG)
+    assistant.settings["blocked_words"] = ["grades"]
+    desktop.show(WORD, "Letter to Sam Lee")
+    watcher.step()
+    time.pass_(5)
+    desktop.show(WORD, "Sam Lee grades")
+    watcher.step()
+    assert kinds(assistant) == ["other", "blocked"]
+    everything = json.dumps(assistant.reports) + caplog.text
+    assert "Sam" not in everything and "WINWORD" not in caplog.text
+
+
+def test_a_day_of_watching_does_not_use_more_and_more_memory(desktop, time):
+    class Deaf:
+        def send(self, report, timeout=5):
+            return 0
+
+    watcher = Watcher(desktop, Deaf(), settings=Settings(), now=lambda: time.now, monotonic=lambda: time.ticks)
+
+    def hours(count):
+        for look in range(count * 720):
+            desktop.show(GAME if look % 7 else WORD, f"title {look}")
+            watcher.step()
+            time.pass_(5)
+
+    tracemalloc.start()
+    hours(1)
+    before = tracemalloc.get_traced_memory()[0]
+    hours(24)
+    grown = tracemalloc.get_traced_memory()[0] - before
+    tracemalloc.stop()
+    assert grown < 20_000
+
+
+def test_two_runs_have_different_ids(desktop, time, assistant):
+    desktop.show(WORD)
+    for _ in range(2):
+        make(desktop, time, assistant.url).step()
+    assert len({r["run_id"] for r in assistant.reports}) == 2

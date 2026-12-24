@@ -1,0 +1,60 @@
+"""The settings the assistant keeps for the watcher (GET /v1/watcher/settings)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+class SettingsError(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Settings:
+    version: int = 0
+    poll_seconds: int = 5
+    report_seconds: int = 30
+    game_programs: frozenset[str] = frozenset()
+    ignored_programs: frozenset[str] = frozenset()
+    video_sites: tuple[str, ...] = ("youtube.com",)
+    blocked_sites: tuple[str, ...] = ()
+    blocked_programs: frozenset[str] = frozenset()
+    blocked_words: tuple[str, ...] = ()
+
+
+def parse(raw: object) -> Settings:
+    """Every field has to be there and make sense. A block list that is missing or broken must
+    never pass for an empty one, so the caller keeps the settings it had instead."""
+    if not isinstance(raw, dict):
+        raise SettingsError("the settings aren't an object")
+    return Settings(
+        version=_number(raw, "version", 0, 2**53),
+        poll_seconds=_number(raw, "poll_seconds", 1, 60),
+        report_seconds=_number(raw, "report_seconds", 5, 300),
+        game_programs=frozenset(map(program_name, _texts(raw, "game_programs"))),
+        ignored_programs=frozenset(map(program_name, _texts(raw, "ignored_programs"))),
+        video_sites=_texts(raw, "video_sites"),
+        blocked_sites=_texts(raw, "blocked_sites"),
+        blocked_programs=frozenset(map(program_name, _texts(raw, "blocked_programs"))),
+        blocked_words=tuple(word.casefold() for word in _texts(raw, "blocked_words")),
+    )
+
+
+def program_name(name: str) -> str:
+    """`Witcher3`, `witcher3.exe` and `C:\\Games\\witcher3.exe` all name the same program."""
+    name = name.replace("/", "\\").rsplit("\\", 1)[-1].strip().casefold()
+    return name if name.endswith(".exe") else f"{name}.exe"
+
+
+def _number(raw: dict, name: str, low: int, high: int) -> int:
+    value = raw.get(name)
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        raise SettingsError(f"{name} must be a whole number from {low} to {high}")
+    return value
+
+
+def _texts(raw: dict, name: str) -> tuple[str, ...]:
+    value = raw.get(name)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise SettingsError(f"{name} must be a list of texts")
+    # A blank entry would match everything.
+    return tuple(item.strip() for item in value if item.strip())
