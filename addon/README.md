@@ -36,6 +36,14 @@ last one to a single port, so the add-on limits itself.
 
 You need Firefox 142 or newer, and the watcher.
 
+**The signed one** stays, and updates itself. Open
+[pc-watcher-tabs.xpi](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs.xpi)
+in Firefox and allow it. If Firefox only saves the file, open `about:addons`, then the
+gear menu, then **Install Add-on From File**. It's there once you've done the
+[one-time setup](#one-time-setup-for-signing).
+
+**The test build** needs no setup:
+
 1. Download
    [pc-watcher-tabs-unsigned.zip](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs-unsigned.zip).
    Don't unpack it.
@@ -52,9 +60,38 @@ Firefox removes it whenever it restarts. Then do steps 2 and 3 again.
 
 It keeps the key when you load it again or install a newer version.
 
-**Don't have Mozilla sign it yet.** Ordinary Firefox only keeps add-ons that Mozilla
-has signed, so this one will be. But the first signed version has to know where to
-find its updates, because Firefox can't learn that later. That address comes first.
+## One-time setup for signing
+
+Ordinary Firefox only keeps add-ons that Mozilla has signed, even your own. After this,
+GitHub has every new version signed, and Firefox fetches it from your assistant. The
+add-on stays off Mozilla's public site.
+
+Do it in this order. The first signed version has to know where to find its updates,
+because Firefox can't learn that later.
+
+1. Set up Tailscale on the assistant's PC, and give the PC a plain name that you'll keep,
+   such as `home`.
+2. Open this repository's
+   [variables](https://github.com/tealamore/pc-watcher/settings/variables/actions) and
+   add one called `ADDON_UPDATE_URL`, with that PC's Tailscale address in it:
+   `https://home.YOUR-TAILNET.ts.net/updates/addon.json`
+3. Sign in at Mozilla's [Developer Hub](https://addons.mozilla.org/developers/) and accept
+   its agreement, if it asks. It may also want two-step sign-in.
+4. On its [API keys page](https://addons.mozilla.org/en-US/developers/addon/api/key/),
+   generate credentials. Leave the page open.
+5. In another tab, open this repository's
+   [secrets](https://github.com/tealamore/pc-watcher/settings/secrets/actions) and add two
+   with **New repository secret**. Paste them there and nowhere else:
+   - `AMO_JWT_ISSUER`: the JWT issuer
+   - `AMO_JWT_SECRET`: the JWT secret
+6. Open [Firefox add-on](https://github.com/tealamore/pc-watcher/actions/workflows/addon.yml)
+   under Actions and choose **Run workflow**. That makes a new build and has it signed.
+
+Mozilla says that signing can take up to 24 hours, or longer if a person looks at the
+add-on. GitHub looks again once a day, and adds the signed file when it's there.
+
+Mozilla gets this code, never your tabs. If the keys ever get out, revoke them on
+Mozilla's page and add new ones here.
 
 ## Develop
 
@@ -66,4 +103,7 @@ python -m unittest discover -s addon/test -v
 The first line tests the logic with a pretend Firefox. The second drives a real
 one, and needs geckodriver. GitHub runs both for every change to the add-on, and
 again on `main`. If they pass there, it packs the add-on with `tools/pack.py` and
-makes a release of it. Each build gets a higher version than the last.
+makes a release of it. Each build gets a higher version than the last. Then
+`addon-sign.yml` has the newest one signed with `tools/sign.py`, which checks that what
+comes back is exactly what was sent. Only that step sees the Mozilla keys, and only on
+`main`.

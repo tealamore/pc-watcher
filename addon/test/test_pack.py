@@ -45,6 +45,17 @@ class Packing(unittest.TestCase):
             versions.append(tuple(int(number) for number in packed["version"].split(".")))
         self.assertEqual(versions, sorted(set(versions)))
 
+    def test_the_update_address(self):
+        address = "https://home.example.ts.net/updates/addon.json"
+        pack.pack(self.file, 3, address)
+        packed = json.loads(zipfile.ZipFile(self.file).read("manifest.json"))
+        self.assertEqual(packed["browser_specific_settings"]["gecko"].pop("update_url"), address)
+        self.assertEqual(packed, self.manifest(3))   # and nothing else is different
+        for wrong in ("http://home.example.ts.net/updates/addon.json", "https://home.example.ts.net/", "https://home/updates/addon.json",
+                      "https://me@home.example.ts.net/updates/addon.json", address + "?x", address + "\n", "https://192.168.0.1"):
+            with self.assertRaises(ValueError, msg=wrong):
+                pack.pack(self.file, 3, wrong)
+
     def test_the_same_code_gives_the_same_file(self):
         pack.pack(self.file, 3)
         first = self.file.read_bytes()
@@ -60,13 +71,14 @@ class Workflows(unittest.TestCase):
         for path in folder.glob("*.yml"):
             text = path.read_text()
             self.assertNotIn("pull_request_target", text)
-            self.assertIn("\npermissions:\n  contents: read\n", text)
+            self.assertRegex(text, r"\npermissions:(\n  contents: read| \{\})\n")
             for used in re.findall(r"uses: (\S+)", text):
                 self.assertRegex(used, r"@[0-9a-f]{40}$")
-            tests, release, rest = text.partition("\n  release:\n")
-            self.assertNotIn("write", tests)
-            if release:
-                self.assertTrue(rest.startswith("    needs: test\n    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"))
+            # Every job that can change something runs on main only.
+            for job in re.split(r"\n  (?=\w+:\n)", text.partition("\njobs:")[2]):
+                if ": write" in job:
+                    self.assertRegex(job, r"\n    if: [^\n]*github\.ref == 'refs/heads/main'")
+                    self.assertNotIn("||", job)
 
 
 if __name__ == "__main__":
