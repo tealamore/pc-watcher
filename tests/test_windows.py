@@ -318,7 +318,8 @@ def installed(tmp_path):
                                   cwd=PROJECT, env=self.environment, capture_output=True, text=True, timeout=30)
 
         def sign_in(self):
-            subprocess.run(["cmd", "/c", self.startup / "pc-watcher.cmd"], env=self.environment, check=True, timeout=30)
+            # Written the way Windows itself starts such a file, which copes with any name.
+            subprocess.run(f'cmd /c ""{self.startup / "pc-watcher.cmd"}""', env=self.environment, check=True, timeout=30)
 
         def log(self, name):
             file = self.home / name
