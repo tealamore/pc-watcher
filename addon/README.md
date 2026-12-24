@@ -36,20 +36,13 @@ last one to a single port, so the add-on limits itself.
 
 You need Firefox 142 or newer, and the watcher.
 
-**The signed file** stays installed. Download
-[pc-watcher-tabs.xpi](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs.xpi)
-in Firefox and allow it to be installed. If Firefox only saves the file, open
-`about:addons`, then the gear menu, then **Install Add-on From File**. For a newer
-version, do the same again.
-
-**The unsigned file** is for trying it out before you've set up signing. Firefox
-removes it whenever it restarts.
-
 1. Download
    [pc-watcher-tabs-unsigned.zip](https://github.com/tealamore/pc-watcher/releases/latest/download/pc-watcher-tabs-unsigned.zip).
    Don't unpack it.
-2. Open `about:debugging` and choose **This Firefox**.
+2. In Firefox, open `about:debugging` and choose **This Firefox**.
 3. Choose **Load Temporary Add-on** and pick the file.
+
+Firefox removes it whenever it restarts. Then do steps 2 and 3 again.
 
 **Then give it its key,** once:
 
@@ -59,32 +52,9 @@ removes it whenever it restarts.
 
 It keeps the key when you load it again or install a newer version.
 
-## One-time setup for signing
-
-Ordinary Firefox only keeps add-ons that Mozilla has signed, even your own. Once
-this is done, GitHub has every new version signed by itself. The add-on stays off
-Mozilla's public site.
-
-1. Sign in at Mozilla's [Developer Hub](https://addons.mozilla.org/developers/)
-   and accept its agreement, if it asks. It may also want two-step sign-in.
-2. On its [API keys page](https://addons.mozilla.org/en-US/developers/addon/api/key/),
-   generate credentials. Leave the page open.
-3. In another tab, open this repository's
-   [secrets](https://github.com/tealamore/pc-watcher/settings/secrets/actions) and
-   add two with **New repository secret**. Paste them there and nowhere else:
-   - `AMO_JWT_ISSUER`: the JWT issuer
-   - `AMO_JWT_SECRET`: the JWT secret
-4. On the [release page of Actions](https://github.com/tealamore/pc-watcher/actions/workflows/addon-release.yml),
-   choose **Run workflow**. That signs the newest build.
-
-The run waits for about 10 minutes. Mozilla says that signing can take up to 24
-hours, or longer if a person looks at the add-on. The run then ends without an
-error, and Mozilla emails you when it's signed. Choose **Run workflow** again after
-that, and the file appears. Until then, the link keeps leading to the last signed
-version.
-
-Mozilla gets this code, never your tabs. If the keys ever get out, revoke them on
-Mozilla's page and add new ones here.
+**Don't have Mozilla sign it yet.** Ordinary Firefox only keeps add-ons that Mozilla
+has signed, so this one will be. But the first signed version has to know where to
+find its updates, because Firefox can't learn that later. That address comes first.
 
 ## Develop
 
@@ -94,11 +64,6 @@ python -m unittest discover -s addon/test -v
 ```
 
 The first line tests the logic with a pretend Firefox. The second drives a real
-one, and needs geckodriver. It also tests the release, with stand-ins for Mozilla
-and GitHub. GitHub runs both for every change to the add-on.
-
-`addon-release.yml` makes the files you download, after each merge that changes the
-add-on. `tools/pack.py` packs it, and gives each build its own version, because
-Mozilla signs a version only once. `tools/sign.py` has it signed, and checks that
-what comes back is exactly what was sent. Only that step sees the Mozilla keys, and
-only on `main`.
+one, and needs geckodriver. GitHub runs both for every change to the add-on, and
+again on `main`. If they pass there, it packs the add-on with `tools/pack.py` and
+makes a release of it. Each build gets a higher version than the last.

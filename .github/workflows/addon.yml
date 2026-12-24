@@ -2,7 +2,10 @@ name: Firefox add-on
 
 on:
   pull_request:
-    paths: ["addon/**", "!addon/**/*.md", ".github/workflows/addon*.yml"]
+    paths: ["addon/**", "!addon/**/*.md", ".github/workflows/addon.yml"]
+  push:
+    branches: [main]
+    paths: ["addon/**", "!addon/**/*.md", ".github/workflows/addon.yml"]
 
 permissions:
   contents: read
@@ -35,3 +38,25 @@ jobs:
           pactl set-default-sink nobody
       - name: The add-on in a real Firefox
         run: xvfb-run -a sh -c 'openbox & exec python -m unittest discover -s addon/test -v'
+
+  # Makes the file that the README links to. Only for what's on main, and only once its tests pass.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write   # to make a release
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        with:
+          persist-credentials: false
+      # The run number makes each version higher than the last, so that Firefox takes it as an update.
+      # It starts again at 1 if this file is renamed. Then raise the version in addon/manifest.json.
+      - run: python3 addon/tools/pack.py pc-watcher-tabs-unsigned.zip --build "$GITHUB_RUN_NUMBER"
+      - run: >
+          gh release create "addon-$GITHUB_RUN_NUMBER" pc-watcher-tabs-unsigned.zip --target "$GITHUB_SHA"
+          --title "Firefox add-on, build $GITHUB_RUN_NUMBER" --notes "Made by GitHub from ${GITHUB_SHA:0:7}. Unsigned, for testing."
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
