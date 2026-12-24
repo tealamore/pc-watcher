@@ -9,6 +9,20 @@ on:
       - "tools/**"
       - "addon/**"
       - "!addon/**/*.md"
+      - "build.json"
+      - "requirements-dev.txt"
+      - "pyproject.toml"
+      - ".github/workflows/watcher.yml"
+  # Again after a merge. What passes here is what the watcher may update itself to.
+  push:
+    branches: [main]
+    paths:
+      - "pc_watcher/**"
+      - "tests/**"
+      - "tools/**"
+      - "addon/**"
+      - "!addon/**/*.md"
+      - "build.json"
       - "requirements-dev.txt"
       - "pyproject.toml"
       - ".github/workflows/watcher.yml"

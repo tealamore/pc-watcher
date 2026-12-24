@@ -76,7 +76,13 @@ py tools/fake_assistant.py --key YOUR_KEY
 4. Once that works, stop it with Ctrl+C and have it start by itself when you
    sign in: `py -m pc_watcher autostart on`
 
-After that it runs with no window.
+The last step copies the watcher to `%LOCALAPPDATA%\pc-watcher` and starts it from
+there, with no window. If you turned that on before December 24, stop the watcher and
+do it once more, because it still starts from this folder.
+
+A small starter keeps it running. If the watcher breaks, it's started again. If a new
+version breaks three times within 10 minutes, the starter goes back to the one
+before, and `starter.log` in the same folder says so.
 
 | To | Run |
 |---|---|
