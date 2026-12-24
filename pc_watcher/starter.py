@@ -20,14 +20,18 @@ import sys
 import time
 from pathlib import Path
 
-# How the watcher ends. Every version has to keep to these, because this file stays the same.
+# The watcher ends with one of these numbers, which tells the starter what to do next. Python itself
+# uses 1 and 2 when a program breaks, so they aren't among them. 75 is what other programs often use
+# for "try again". Every version has to keep to these, because this file stays the same.
 STOPPED = 0         # it was told to
 CANNOT_RUN = 3      # trying again won't help: it isn't set up, or it's running already
 START_AGAIN = 75    # a newer version is in place
 # Anything else means that it broke.
 
-TOO_OFTEN, WITHIN = 3, 600   # so many times in so many seconds, and it's the version's fault
-PAUSE = 10
+# Once a version has broken 3 times within 600 seconds (10 minutes), it's taken to be a bad version,
+# and the one before is started instead. Fewer times could be bad luck, so it's just started again.
+TOO_OFTEN, WITHIN = 3, 600
+PAUSE = 10   # seconds between two tries
 LARGEST_LOG = 100_000
 
 
