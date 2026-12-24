@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .blocklist import fold, site_name
+
 
 class SettingsError(Exception):
     pass
@@ -32,10 +34,10 @@ def parse(raw: object) -> Settings:
         report_seconds=_number(raw, "report_seconds", 5, 300),
         game_programs=frozenset(map(program_name, _texts(raw, "game_programs"))),
         ignored_programs=frozenset(map(program_name, _texts(raw, "ignored_programs"))),
-        video_sites=_texts(raw, "video_sites"),
-        blocked_sites=_texts(raw, "blocked_sites"),
+        video_sites=_sites(raw, "video_sites"),
+        blocked_sites=_sites(raw, "blocked_sites"),
         blocked_programs=frozenset(map(program_name, _texts(raw, "blocked_programs"))),
-        blocked_words=tuple(word.casefold() for word in _texts(raw, "blocked_words")),
+        blocked_words=tuple(map(fold, _texts(raw, "blocked_words"))),
     )
 
 
@@ -58,3 +60,11 @@ def _texts(raw: dict, name: str) -> tuple[str, ...]:
         raise SettingsError(f"{name} must be a list of texts")
     # A blank entry would match everything.
     return tuple(item.strip() for item in value if item.strip())
+
+
+def _sites(raw: dict, name: str) -> tuple[str, ...]:
+    sites = tuple(map(site_name, _texts(raw, name)))
+    if not all(sites):
+        # Skipping it would leave you thinking that it's blocked.
+        raise SettingsError(f"{name} has an entry that isn't a site")
+    return sites

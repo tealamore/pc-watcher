@@ -26,6 +26,7 @@ class ConfigError(Exception):
 class Config:
     assistant_url: str
     assistant_key: str = field(repr=False)
+    addon_key: str | None = field(default=None, repr=False)   # without one, Firefox is left out
 
 
 def folder() -> Path:
@@ -45,13 +46,15 @@ def load(path: Path) -> Config:
 
 
 def make(raw: dict) -> Config:
-    return Config(assistant_url=_address(raw.get("assistant_url")), assistant_key=_key(raw, "assistant_key"))
+    return Config(assistant_url=_address(raw.get("assistant_url")), assistant_key=_key(raw, "assistant_key"),
+                  addon_key=_key(raw, "addon_key") if "addon_key" in raw else None)
 
 
 def save(config: Config, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     # Texts are written the same way in JSON and TOML, as long as they're plain ASCII.
-    lines = [f"{field.name} = {json.dumps(getattr(config, field.name))}\n" for field in fields(config)]
+    values = {field.name: getattr(config, field.name) for field in fields(config)}
+    lines = [f"{name} = {json.dumps(value)}\n" for name, value in values.items() if value is not None]
     path.write_text("".join(lines), encoding="utf-8")
 
 

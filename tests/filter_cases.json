@@ -1,0 +1,31 @@
+{
+  "sites": ["youtube.com", "mybank.com", "chart", "xn--mnchen-3ya.de", "10.0.0.5"],
+  "words": ["participant", "josé", "strasse", "grades 2026"],
+  "blocked": [
+    ["https://mybank.com/", "Welcome"],
+    ["https://login.mybank.com/a/b", "Sign in"],
+    ["http://mybank.com:8443/", ""],
+    ["https://mybank.com./", ""],
+    ["https://my.chart.example.org/", "Home"],
+    ["https://xn--mnchen-3ya.de/", ""],
+    ["http://10.0.0.5/", ""],
+    ["https://docs.example.com/d/1", "PARTICIPANT 14 interview"],
+    ["https://docs.example.com/participant-14", "Interview"],
+    ["https://docs.example.com/Jos%C3%A9", "Notes"],
+    ["https://docs.example.com/", "Notes on JOSÉ"],
+    ["https://docs.example.com/", "Notes on José"],
+    ["https://docs.example.com/", "Hauptstraße 5"],
+    ["https://docs.example.com/", "Grades 2026, section 1"],
+    [null, "participant list"]
+  ],
+  "allowed": [
+    ["https://notmybank.com/", "News"],
+    ["https://mybank.com.example.org/", "News"],
+    ["https://example.org/mybank.com", "News"],
+    ["https://flowchart.example/", "Shapes"],
+    ["https://example.org/", "Grades 2025"],
+    ["https://example.org/%", "Odd address"],
+    [null, null],
+    [null, "New Tab"]
+  ]
+}

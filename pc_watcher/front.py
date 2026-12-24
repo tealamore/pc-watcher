@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from .blocklist import has_blocked_word
 from .settings import Settings, program_name
+from .tabs import Tab
 
 STEAM_GAME = re.compile(r"\\steamapps\\common\\([^\\]+)\\", re.IGNORECASE)
+FIREFOX = "firefox.exe"
 # Their titles are never read: Windows would show pages from private windows.
 BROWSERS = frozenset({
-    "firefox.exe", "chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe",
+    FIREFOX, "chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "vivaldi.exe",
     "zen.exe", "librewolf.exe", "waterfox.exe",
 })
 LOCK_SCREEN = "lockapp.exe"
@@ -37,7 +40,7 @@ BLOCKED = Front("blocked")
 UNKNOWN = Front("other", "unknown", "Unknown program")
 
 
-def identify(window: Window | None, settings: Settings) -> Front:
+def identify(window: Window | None, settings: Settings, tabs: Iterable[Tab] = ()) -> Front:
     if window is None:
         return NOTHING
     if not window.path:
@@ -54,6 +57,13 @@ def identify(window: Window | None, settings: Settings) -> Front:
         if steam or key in settings.game_programs:
             # A game's title isn't read either. The watcher stays out of games as far as it can.
             return Front("game", program, steam.group(1) if steam else name)
+    if key == FIREFOX:
+        # With no tab in front, it's a private window, a page of Firefox's own, or there's no
+        # news from the add-on. Those look the same here on purpose.
+        in_front = [tab for tab in tabs if tab.in_front]
+        if any(tab.blocked for tab in in_front):
+            return BLOCKED
+        return Front("browser", program, name, in_front[0].site if in_front else None)
     if key in BROWSERS:
         return Front("browser", program, name)
     if settings.blocked_words and has_blocked_word(window.read_title(), settings.blocked_words):
@@ -61,6 +71,17 @@ def identify(window: Window | None, settings: Settings) -> Front:
     return Front("other", program, name)
 
 
-def has_blocked_word(text: str, words: tuple[str, ...]) -> bool:
-    text = text.casefold()
-    return any(word in text for word in words)
+
+def is_firefox(front: Front) -> bool:
+    return front.kind == "browser" and front.program is not None and front.program.casefold() == FIREFOX
+
+
+def playing(front: Front, tabs: Iterable[Tab], settings: Settings) -> dict[str, bool]:
+    """The video sites you can hear, and whether each is the page in front of you."""
+    found: dict[str, bool] = {}
+    if FIREFOX in settings.blocked_programs:
+        return found
+    for tab in tabs:
+        if tab.video and tab.playing:
+            found[tab.site] = found.get(tab.site, False) or (tab.in_front and is_firefox(front))
+    return found

@@ -1,7 +1,7 @@
 # pc-watcher
 
-Tells your home assistant when you're in a game, so it can ask you to pause for
-a chore. It runs on your Windows PC as its own program, and talks to the
+Tells your home assistant when you're in a game or watching YouTube, so it can
+ask you to pause for a chore. It runs on your Windows PC as its own program, and talks to the
 assistant only over the network. It stores nothing and decides nothing.
 
 Built from the "Game-time chore reminder" spec. The calls it makes are in the
@@ -16,7 +16,7 @@ seconds. A report looks like this:
 ```json
 {
   "front": {"kind": "game", "program": "Hades.exe", "name": "Hades", "site": null, "since": "2026-12-24T00:10:05Z"},
-  "playing": [],
+  "playing": [{"site": "youtube.com", "in_front": false, "since": "2026-12-23T23:30:00Z"}],
   "idle_seconds": 4
 }
 ```
@@ -25,11 +25,18 @@ seconds. A report looks like this:
 - **Window titles** are read only to check them against your blocked words. They
   are never sent, saved or logged. The titles of games and browsers aren't read
   at all.
-- **Blocked programs and titles** are reported only as `blocked`.
+- **Firefox tabs** come from a small add-on. The assistant hears which site is in
+  front of you, such as `github.com`, and which video sites are making sound. It
+  never gets a page's title or address. The watcher uses those once, to find the
+  site and check the block list, and then lets go of them.
+- **Blocked programs, sites and titles** are reported only as `blocked`.
+- **Private windows** are never seen.
 - **Keys:** it never knows which keys you press, only when the last input was.
 - **Games stay untouched:** it asks Windows for a program's path, with the least
   access Windows offers. It never reads a game's memory, adds code to it or
   presses anything. If Windows refuses, the program counts as not a game.
+- **The add-on's port** only answers on this PC, and only to the add-on's own
+  key. Web pages are turned away.
 - **Until it has your block list** from the assistant, it reports nothing.
 
 ## Try it without the assistant
@@ -41,7 +48,8 @@ nothing else. Open a terminal in this folder:
 py -m pc_watcher show
 ```
 
-It prints each report and sends nothing. Start a game, switch between programs,
+It prints each report and sends nothing. Firefox tabs are included once you've
+run `setup` as below and installed the add-on. Start a game, switch between programs,
 and watch `front` change. Press Ctrl+C to stop.
 
 To see it talk to something, make up a key, give it to the watcher with `setup`
@@ -56,7 +64,8 @@ py tools/fake_assistant.py --key YOUR_KEY
 
 1. Give it the assistant's address and its own key for it:
    `py -m pc_watcher setup`. They're saved in `%LOCALAPPDATA%\pc-watcher`, which
-   other accounts on the PC can't read.
+   other accounts on the PC can't read. It also shows the key that the Firefox
+   add-on needs.
 2. Start it, and leave the window open: `py -m pc_watcher`
 3. Once that works, stop it with Ctrl+C and have it start by itself when you
    sign in: `py -m pc_watcher autostart on`
@@ -75,7 +84,20 @@ Games that aren't on Steam, programs to ignore, the block list and the timings
 are the assistant's settings, not this program's. The watcher picks up a change
 within about half a minute.
 
+## The block list
+
+It's part of the assistant's settings:
+
+- **Sites:** `mybank.com` also covers `login.mybank.com`. Without a dot, `mybank`
+  covers any address with that part in it, such as `mybank.co.uk`.
+- **Words** are looked for in titles and in page addresses, in any case.
+- **Programs** go by file name, such as `outlook.exe`.
+
+A YouTube video with a blocked word in its title doesn't count as playing.
+
 ## Known gaps
+
+- Only Firefox's tabs are seen. Other browsers count as `browser`, with no site.
 
 - Games from the Microsoft Store can show up as `ApplicationFrameHost.exe`.
 - A controller may not count as input, so `idle_seconds` can grow while you

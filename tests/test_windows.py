@@ -7,19 +7,23 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
 import pytest
 
-from conftest import KEY
+from conftest import KEY, tab, tab_list
 from pc_watcher import config
 from pc_watcher.front import identify
+from pc_watcher.receiver import PORT
 from pc_watcher.settings import Settings
 from pc_watcher.watcher import ASLEEP_SECONDS
 from tools.fake_assistant import SETTINGS, FakeAssistant
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows")
+ADDON_KEY = "addon-key"
 PROJECT = Path(__file__).resolve().parent.parent
 
 if sys.platform == "win32":
@@ -116,7 +120,7 @@ class RunningWatcher:
         self.fake = FakeAssistant(KEY, SETTINGS | {"poll_seconds": 1, "report_seconds": 5})
         self.folder = folder / "pc-watcher"
         self.environment = os.environ | {"LOCALAPPDATA": str(folder)}
-        config.save(config.Config(self.fake.url, KEY), self.folder / "config.toml")
+        config.save(config.Config(self.fake.url, KEY, ADDON_KEY), self.folder / "config.toml")
         pythonw = Path(sys.executable).with_name("pythonw.exe")
         self.process = subprocess.Popen([pythonw, "-m", "pc_watcher"], cwd=PROJECT, env=self.environment)
 
@@ -170,6 +174,26 @@ def test_nothing_private_is_left_on_the_disk(running, open_window):
     assert set(files) == {"config.toml", "watcher.log"}
     log = files["watcher.log"]
     assert KEY not in log and "Sam Lee" not in log and "notes" not in log and "other.exe" not in log
+
+
+def test_firefox_tabs_reach_the_assistant_as_sites_only(running):
+    def send(*tabs, key=ADDON_KEY):
+        request = urllib.request.Request(f"http://127.0.0.1:{PORT}/tabs", json.dumps(tab_list(*tabs)).encode(),
+                                         {"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+        try:
+            return urllib.request.urlopen(request, timeout=5).status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    assert send(tab("https://www.youtube.com/watch"), key="wrong") == 401
+    assert send(tab("https://www.youtube.com/watch", title="Sam Lee live", audible=True)) == 204
+    eventually(lambda: running.fake.reports[-1]["playing"])
+    assert running.fake.reports[-1]["playing"][0]["site"] == "youtube.com"
+    listening = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
+    mine = [line.split()[1] for line in listening.splitlines()
+            if "LISTENING" in line and line.split()[-1] == str(running.process.pid)]
+    assert mine == [f"127.0.0.1:{PORT}"]
+    assert "Sam" not in str(running.fake.reports)
 
 
 def test_the_assistant_goes_down_and_comes_back(running, open_window):

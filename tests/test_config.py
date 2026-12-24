@@ -1,7 +1,8 @@
 import pytest
 
+from pc_watcher.__main__ import _setup
 from pc_watcher.autostart import script
-from pc_watcher.config import ConfigError, load, make, save
+from pc_watcher.config import Config, ConfigError, load, make, save
 
 
 def write(tmp_path, url="http://127.0.0.1:8420", key="abc-123", encoding="utf-8"):
@@ -14,6 +15,7 @@ def write(tmp_path, url="http://127.0.0.1:8420", key="abc-123", encoding="utf-8"
 def test_reads_the_file_also_as_notepad_saves_it(tmp_path, encoding):
     config = load(write(tmp_path, url="http://127.0.0.1:8420/", key=" abc-123 ", encoding=encoding))
     assert (config.assistant_url, config.assistant_key) == ("http://127.0.0.1:8420", "abc-123")
+    assert config.addon_key is None
     assert "abc-123" not in repr(config)
 
 
@@ -40,7 +42,8 @@ def test_missing_file_says_what_to_do(tmp_path):
 
 
 def test_what_is_saved_can_be_read_back(tmp_path):
-    config = make({"assistant_url": "https://a.example/x", "assistant_key": 'q"uo\\te#='})
+    config = make({"assistant_url": "https://a.example/x", "assistant_key": 'q"uo\\te#=', "addon_key": "addon-9"})
+    assert "addon-9" not in repr(config)
     save(config, tmp_path / "new folder" / "config.toml")
     assert load(tmp_path / "new folder" / "config.toml") == config
 
@@ -62,3 +65,30 @@ def test_a_broken_file_does_not_show_the_key(tmp_path):
 def test_startup_file_copes_with_odd_folders():
     text = script(r"C:\100% mine\pythonw.exe", "C:\\Users\\J\u00f3 & co\\pc-watcher")
     assert 'start "" /d "C:\\Users\\J\u00f3 & co\\pc-watcher" "C:\\100%% mine\\pythonw.exe" -m pc_watcher\r\n' in text
+
+
+def answer(monkeypatch, address="", key=""):
+    monkeypatch.setattr("builtins.input", lambda prompt: address)
+    monkeypatch.setattr("getpass.getpass", lambda prompt: key)
+
+
+def test_setup_makes_the_add_ons_key_once_and_keeps_what_you_skip(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    answer(monkeypatch, key="first")
+    assert _setup() == 0
+    first = load(tmp_path / "pc-watcher" / "config.toml")
+    assert first.assistant_key == "first" and len(first.addon_key) > 40
+    out = capsys.readouterr().out
+    assert first.addon_key in out and "first" not in out
+    answer(monkeypatch, address="https://a.example")
+    assert _setup() == 0
+    second = load(tmp_path / "pc-watcher" / "config.toml")
+    assert second == Config("https://a.example", "first", first.addon_key)
+
+
+def test_setup_saves_nothing_it_would_refuse_later(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    for given in ({}, {"key": "k", "address": "http://somewhere.example"}):
+        answer(monkeypatch, **given)
+        assert _setup() == 1
+    assert not (tmp_path / "pc-watcher").exists()
