@@ -56,3 +56,12 @@ def assistant():
     fake = FakeAssistant(KEY)
     yield fake
     fake.close()
+
+
+def tab(url, title="A title", **changes):
+    return {"tab_id": 1, "window_id": 1, "blocked": False, "url": url, "title": title, "active": False,
+            "window_focused": False, "audible": False, "muted": False} | changes
+
+
+def tab_list(*tabs):
+    return {"sent_at": "2026-12-24T00:10:00Z", "tabs": list(tabs)}

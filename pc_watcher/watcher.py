@@ -12,13 +12,15 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from .assistant import Assistant, Refused, Unreachable
-from .front import Front, identify
+from .assistant import Assistant, Refused, Unreachable, Unusable
+from .front import Front, identify, playing, summary
 from .settings import Settings
+from .tabs import Tabs
 
 log = logging.getLogger(__name__)
 
 ASK_AGAIN_SECONDS = 300   # after the assistant refuses to give its settings
+LOOK_AGAIN_SECONDS = 30   # after settings that can't be used
 ASLEEP_SECONDS = 90       # no look for this long means that the PC slept
 
 
@@ -31,19 +33,24 @@ def stamp(moment: datetime) -> str:
 
 
 class Watcher:
-    def __init__(self, desktop, assistant: Assistant, *, settings: Settings | None = None,
+    def __init__(self, desktop, assistant: Assistant, *, tabs: Tabs | None = None, settings: Settings | None = None,
                  now: Callable[[], datetime] = utc_now, monotonic: Callable[[], float] = time.monotonic):
         self._desktop = desktop
         self._assistant = assistant
+        self._tabs = tabs or Tabs(monotonic)
         # None until the assistant has given them. Nothing is reported before that,
         # because the block list is in there.
         self._settings = settings
+        if settings:
+            self._tabs.use(settings)
         self._now = now
         self._monotonic = monotonic
         self._run_id = str(uuid.uuid4())
         self._seq = 0
         self._front: Front | None = None
         self._front_since: datetime | None = None
+        self._playing: dict[str, bool] = {}
+        self._playing_since: dict[str, datetime] = {}
         self._looked_at: float | None = None
         self._reported: object = None         # what the last report said, without its times
         self._reported_at: float | None = None
@@ -88,10 +95,17 @@ class Watcher:
         now, tick = self._now(), self._monotonic()
         slept = self._looked_at is not None and tick - self._looked_at > ASLEEP_SECONDS
         self._looked_at = tick
-        front = identify(self._desktop.window_in_front(), self._settings)
+        tabs = self._tabs.current()
+        seen = identify(self._desktop.window_in_front(), self._settings, tabs)
+        self._playing = playing(seen, tabs, self._settings)
+        # From here on only the summary counts, so going from one program to another isn't even
+        # a reason to report.
+        front = summary(seen, self._settings)
         if front != self._front or slept or self._front_since > now:
             self._front, self._front_since = front, now
-        return front
+        before = {} if slept else self._playing_since
+        self._playing_since = {site: min(before.get(site, now), now) for site in self._playing}
+        return front, tuple(sorted(self._playing.items()))
 
     def _build(self, stopping: bool = False) -> dict:
         self._seq += 1
@@ -107,7 +121,8 @@ class Watcher:
                 "site": self._front.site,
                 "since": stamp(self._front_since),
             },
-            "playing": [],
+            "playing": [{"site": site, "in_front": in_front, "since": stamp(self._playing_since[site])}
+                        for site, in_front in self._playing.items()],
             "idle_seconds": self._desktop.idle_seconds(),
         }
 
@@ -135,7 +150,12 @@ class Watcher:
         except Refused as e:
             self._note("settings", _explain(e))
             self._ask_settings_at = self._monotonic() + ASK_AGAIN_SECONDS
+        except Unusable as e:
+            meanwhile = "the ones from before stay" if self._settings else "nothing is reported until that's fixed"
+            self._note("settings", f"the assistant's settings can't be used, so {meanwhile}: {e}")
+            self._ask_settings_at = self._monotonic() + LOOK_AGAIN_SECONDS
         else:
+            self._tabs.use(self._settings)
             self._settings_stale = False
             self._note("settings", None)
             log.info("using version %d of the assistant's settings", self._settings.version)

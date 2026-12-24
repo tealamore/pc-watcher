@@ -1,6 +1,6 @@
 import pytest
 
-from pc_watcher.front import BLOCKED, NOTHING, Front, Window, identify
+from pc_watcher.front import BLOCKED, NOTHING, Front, Window, identify, summary
 from pc_watcher.settings import Settings, SettingsError, parse
 from tools.fake_assistant import SETTINGS
 
@@ -74,7 +74,34 @@ def test_no_title_is_read_when_no_word_is_blocked():
 
 def test_program_windows_refuses_to_name_is_not_a_game():
     front = identify(Window(None, no_peeking), settings(game_programs=["unknown"], blocked_words=["x"]))
-    assert (front.kind, front.program) == ("other", "unknown")
+    assert front == Front("other")
+
+
+def test_only_games_and_video_sites_keep_their_names():
+    here = settings(video_sites=["youtube.com"])
+    game = Front("game", "witcher3.exe", "The Witcher 3")
+    assert summary(game, here) == game
+    assert summary(Front("browser", "firefox.exe", "firefox", "youtube.com"), here) == Front("browser", site="youtube.com")
+    assert summary(Front("browser", "firefox.exe", "firefox", "github.com"), here) == Front("browser")
+    assert summary(Front("other", "Signal.exe", "Signal"), here) == Front("other")
+    assert summary(BLOCKED, here) == BLOCKED and summary(NOTHING, here) == NOTHING
+
+
+@pytest.mark.parametrize("field, entry", [
+    ("blocked_programs", "signal.exe, slack.exe"), ("blocked_programs", "signal.exe slack.exe"),
+    ("blocked_programs", "signal; slack"), ("blocked_programs", "*"), ("blocked_programs", " .EXE"),
+    ("blocked_programs", "C:\\Apps\\"), ("game_programs", "a.exe,b.exe"), ("ignored_programs", "what?"),
+    ("blocked_words", "thesis\ngrades"),
+])
+def test_an_entry_that_cannot_work_is_refused_and_not_repeated(field, entry):
+    with pytest.raises(SettingsError) as error:
+        settings(**{field: ["fine", entry]})
+    assert f"entry 2 of {field}" in str(error.value) and entry not in str(error.value)
+
+
+def test_unusual_program_names_are_fine():
+    assert look(r"C:\x\Notes (2) - copy+1.exe", blocked_programs=["Notes (2) - copy+1"]) == BLOCKED
+    assert look(r"C:\x\my.app.exe", blocked_programs=["my.app"]) == BLOCKED
 
 
 def test_nothing_in_front_and_the_lock_screen():

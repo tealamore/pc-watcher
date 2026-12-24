@@ -2,9 +2,16 @@ name: Watcher
 
 on:
   pull_request:
-    paths-ignore: ["addon/**"]
-  push:
-    branches: [main]
+    # Windows time is limited, so only for what it can change.
+    paths:
+      - "pc_watcher/**"
+      - "tests/**"
+      - "tools/**"
+      - "addon/**"
+      - "!addon/**/*.md"
+      - "requirements-dev.txt"
+      - "pyproject.toml"
+      - ".github/workflows/watcher.yml"
 
 permissions:
   contents: read
