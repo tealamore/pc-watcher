@@ -126,22 +126,22 @@ class RealFirefox(unittest.TestCase):
         self.addCleanup(self.firefox.close_tab)
 
     def test_sound_then_muted_then_paused(self):
-        self.firefox.open(self.web.url("www.youtube.com", "a-sound?v=secret-query#secret-part"))
+        self.firefox.open_sound(self.web.url("www.youtube.com", "a-sound?v=secret-query#secret-part"))
         self.close_after()
         address = self.web.url("www.youtube.com", "a-sound")
         tab = self.watcher.sees(url=address, audible=True, muted=False, active=True)
-        print("the player:", self.firefox.run("return document.body.dataset.player ?? 'an audio file'"))
+        print("sound:", "real" if self.firefox.sound_is_real else "Firefox was told, because there's no sound device")
         self.assertEqual(tab["title"], "a sound")
         self.firefox.inside("win.gBrowser.selectedTab.toggleMuteAudio()")
         self.watcher.sees(url=address, muted=True)
         self.firefox.inside("win.gBrowser.selectedTab.toggleMuteAudio()")
         self.watcher.sees(url=address, audible=True, muted=False)
-        self.firefox.run("pause()")
+        self.firefox.pause()
         self.watcher.sees(url=address, audible=False)
         self.assertNotIn(b"secret-", self.watcher.arrived)
 
     def test_sound_in_a_background_tab_and_in_a_second_window(self):
-        self.firefox.open(self.web.url("www.youtube.com", "back-sound"))
+        self.firefox.open_sound(self.web.url("www.youtube.com", "back-sound"))
         self.close_after()
         self.firefox.open(self.web.url("a.example", "work"), kind="window")
         self.close_after()
@@ -229,7 +229,7 @@ class RealFirefox(unittest.TestCase):
                 const own = info.children.find((child) => child.type === 'extension');
                 return [own.memory, own.cpuTime];""")["v"]
             return found[0], found[1] / 1e9
-        self.firefox.open(self.web.url("www.youtube.com", "long-sound"))
+        self.firefox.open_sound(self.web.url("www.youtube.com", "long-sound"))
         self.close_after()
         self.watcher.sees(url=self.web.url("www.youtube.com", "long-sound"), audible=True)
         time.sleep(5)

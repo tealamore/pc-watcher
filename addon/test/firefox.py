@@ -37,22 +37,6 @@ PREFERENCES = {
     "browser.tabs.warnOnClose": False,
 }
 
-# A player. On a machine without a sound device, Firefox gives up on <audio> at once, but it
-# still plays a generated tone, and counts the tab as making sound.
-SOUND = """<audio id=a autoplay loop src=/tone.wav></audio><script>
-  const audio = document.getElementById('a');
-  let context = null;
-  audio.addEventListener('error', () => {
-    context = new AudioContext();
-    const tone = context.createOscillator();
-    tone.connect(context.destination);
-    tone.start();
-    context.resume();
-    document.body.dataset.player = 'generated';
-  });
-  function pause() { audio.pause(); context?.suspend(); }
-</script>"""
-
 
 def eventually(check, seconds=30):
     end = time.monotonic() + seconds
@@ -75,7 +59,7 @@ class Web:
                 if path == "/tone.wav":
                     return self._send("audio/wav", tone)
                 title = path.strip("/").replace("-", " ")
-                sound = SOUND if "sound" in path else ""
+                sound = "<audio id=a autoplay loop src=/tone.wav></audio>" if "sound" in path else ""
                 self._send("text/html", f"<!DOCTYPE html><title>{title}</title>{title}{sound}".encode())
 
             def _send(self, kind, data):
@@ -187,6 +171,22 @@ class Firefox:
         self.switch(handle)
         self.go(url)
         return handle
+
+    def open_sound(self, url, **options):
+        """Open a page that plays. Without a sound device, as on GitHub's Windows machines,
+        Firefox refuses to play at all, so there it's told that the tab is making sound."""
+        self.open(url, **options)
+        try:
+            eventually(lambda: self.inside("return win.gBrowser.selectedTab.soundPlaying")["v"], 5)
+            self.sound_is_real = True
+        except AssertionError:
+            self.sound_is_real = False
+            self.inside("win.gBrowser.selectedBrowser.audioPlaybackStarted()")
+
+    def pause(self):
+        self.run("document.getElementById('a').pause()")
+        if not self.sound_is_real:
+            self.inside("win.gBrowser.selectedBrowser.audioPlaybackStopped()")
 
     def go(self, url):
         self._do("POST", "/url", {"url": url})
