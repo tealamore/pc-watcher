@@ -1,0 +1,68 @@
+name: Firefox add-on release
+
+# Packs the add-on into a file you can download. With your Mozilla keys in the repository's secrets,
+# it also has Mozilla sign it. Only runs on main, so a pull request can never reach the keys.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "addon/*.js"
+      - "addon/*.html"
+      - "addon/*.css"
+      - "addon/manifest.json"
+      - "addon/tools/**"
+      - ".github/workflows/addon-release.yml"
+  # "Run workflow" signs the newest release, if it isn't signed yet.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: addon-release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # to make the release and add the file to it
+    env:
+      GH_REPO: ${{ github.repository }}
+      HAS_KEYS: ${{ secrets.AMO_JWT_ISSUER != '' && secrets.AMO_JWT_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd  # v5.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pack it
+        if: github.event_name == 'push'
+        run: python3 addon/tools/pack.py pc-watcher-tabs-unsigned.zip --build "$GITHUB_RUN_NUMBER"
+
+      - name: Make a release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: addon/tools/release.sh make "addon-$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+
+      - name: Find the newest release, if it isn't signed yet
+        id: newest
+        if: env.HAS_KEYS == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: addon/tools/release.sh unsigned >> "$GITHUB_OUTPUT"
+
+      # The only step that sees the Mozilla keys. It runs one file from this repository.
+      - name: Have Mozilla sign it
+        if: steps.newest.outputs.tag
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: python3 addon/tools/sign.py pc-watcher-tabs-unsigned.zip pc-watcher-tabs.xpi
+
+      - name: Add the signed file to the release
+        if: steps.newest.outputs.tag && hashFiles('pc-watcher-tabs.xpi') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.newest.outputs.tag }}
+        run: addon/tools/release.sh signed "$TAG"

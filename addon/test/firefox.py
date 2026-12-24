@@ -13,6 +13,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -21,7 +22,9 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ADDON = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import pack  # noqa: E402
+
 ADDON_ID = "pc-watcher-tabs@tealamore"
 ADDON_HOST = "0b1c2d3e-0000-4000-8000-000000008421"   # fixed, so its settings page has a known address
 SITES = ("www.youtube.com", "login.mybank.com", "a.example", "private.example")
@@ -124,7 +127,9 @@ class Firefox:
             self._session = f"/session/{answer['sessionId']}"
             self.version = answer["capabilities"]["browserVersion"]
             self.process = answer["capabilities"]["moz:processID"]
-            self._do("POST", "/moz/addon/install", {"path": str(ADDON), "temporary": True})
+            package = profile.parent / "pc-watcher-tabs-unsigned.zip"   # the file you'd download
+            pack.pack(package)
+            self._do("POST", "/moz/addon/install", {"path": str(package), "temporary": True})
         except BaseException:
             self.close()
             raise
