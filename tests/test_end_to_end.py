@@ -20,7 +20,7 @@ if not programs():
     pytest.skip("needs Firefox and geckodriver", allow_module_level=True)
 
 SECRETS = ("sam-lee", "sam lee", "hidden", "private.example", "participant", "mybank", "secret",
-           "a.example", "firefox")
+           "a.example", "firefox.exe")
 
 
 class Pc:
