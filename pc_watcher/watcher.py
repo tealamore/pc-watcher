@@ -12,14 +12,15 @@ import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-from .assistant import Assistant, Refused, Unreachable
-from .front import Front, identify, playing
+from .assistant import Assistant, Refused, Unreachable, Unusable
+from .front import Front, identify, playing, summary
 from .settings import Settings
 from .tabs import Tabs
 
 log = logging.getLogger(__name__)
 
 ASK_AGAIN_SECONDS = 300   # after the assistant refuses to give its settings
+LOOK_AGAIN_SECONDS = 30   # after settings that can't be used
 ASLEEP_SECONDS = 90       # no look for this long means that the PC slept
 
 
@@ -95,10 +96,13 @@ class Watcher:
         slept = self._looked_at is not None and tick - self._looked_at > ASLEEP_SECONDS
         self._looked_at = tick
         tabs = self._tabs.current()
-        front = identify(self._desktop.window_in_front(), self._settings, tabs)
+        seen = identify(self._desktop.window_in_front(), self._settings, tabs)
+        self._playing = playing(seen, tabs, self._settings)
+        # From here on only the summary counts, so going from one program to another isn't even
+        # a reason to report.
+        front = summary(seen, self._settings)
         if front != self._front or slept or self._front_since > now:
             self._front, self._front_since = front, now
-        self._playing = playing(front, tabs, self._settings)
         before = {} if slept else self._playing_since
         self._playing_since = {site: min(before.get(site, now), now) for site in self._playing}
         return front, tuple(sorted(self._playing.items()))
@@ -146,6 +150,10 @@ class Watcher:
         except Refused as e:
             self._note("settings", _explain(e))
             self._ask_settings_at = self._monotonic() + ASK_AGAIN_SECONDS
+        except Unusable as e:
+            meanwhile = "the ones from before stay" if self._settings else "nothing is reported until that's fixed"
+            self._note("settings", f"the assistant's settings can't be used, so {meanwhile}: {e}")
+            self._ask_settings_at = self._monotonic() + LOOK_AGAIN_SECONDS
         else:
             self._tabs.use(self._settings)
             self._settings_stale = False

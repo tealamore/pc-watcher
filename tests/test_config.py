@@ -20,15 +20,15 @@ def test_reads_the_file_also_as_notepad_saves_it(tmp_path, encoding):
 
 
 @pytest.mark.parametrize("url", [
-    "http://localhost:8420", "http://[::1]:8420", "http://100.101.102.103:8420", "http://pc.tail1234.ts.net:8420",
-    "https://assistant.example.com",
+    "http://localhost:8420", "http://[::1]:8420", "https://pc.tail1234.ts.net", "https://assistant.example.com/x",
 ])
 def test_addresses_that_keep_the_key_private(tmp_path, url):
     assert load(write(tmp_path, url=url)).assistant_url == url
 
 
 @pytest.mark.parametrize("url", [
-    "http://assistant.example.com", "http://192.168.1.20:8420", "http://127.0.0.1.example.com",
+    "http://assistant.example.com", "http://192.168.1.20:8420", "http://pc.tail1234.ts.net:8420",
+    "http://100.101.102.103:8420", "http://127.0.0.1:99999", "https://a.example:port", "http://127.0.0.1.example.com",
     "http://evil.example/?x=.ts.net", "ftp://127.0.0.1", "127.0.0.1:8420", "", "http://me:pw@127.0.0.1",
 ])
 def test_addresses_that_would_not(tmp_path, url):

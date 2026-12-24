@@ -6,7 +6,6 @@ settings.py. The key is kept out of repr() so it never ends up in a log or a tra
 """
 from __future__ import annotations
 
-import ipaddress
 import json
 import os
 import tomllib
@@ -15,7 +14,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 DEFAULT_ADDRESS = "http://127.0.0.1:8420"
-TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 
 
 class ConfigError(Exception):
@@ -75,18 +73,11 @@ def _address(value: object) -> str:
     host = parts.hostname
     if not value.strip().isascii() or parts.scheme not in ("http", "https") or not host or parts.query or parts.fragment or parts.username:
         raise ConfigError("assistant_url must look like http://127.0.0.1:8420")
-    if parts.scheme == "http" and not _private(host):
-        # The key would cross the network unencrypted.
-        raise ConfigError("assistant_url must start with https:// unless it's this PC or a Tailscale address")
-    return value.strip().rstrip("/")
-
-
-def _private(host: str) -> bool:
-    """This PC, or Tailscale, which encrypts everything itself."""
-    if host == "localhost" or host.endswith(".ts.net"):
-        return True
+    if parts.scheme == "http" and host not in ("localhost", "127.0.0.1", "::1"):
+        # The key would cross the network unencrypted. Tailscale encrypts, but only while it's on.
+        raise ConfigError("assistant_url must start with https:// unless the assistant is on this PC")
     try:
-        address = ipaddress.ip_address(host)
+        parts.port
     except ValueError:
-        return False
-    return address.is_loopback or (address.version == 4 and address in TAILSCALE)
+        raise ConfigError("assistant_url has a port that can't be right") from None
+    return value.strip().rstrip("/")

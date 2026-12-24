@@ -145,8 +145,28 @@ def test_only_this_pc_can_reach_it(port):
             socket.create_connection((address, port), timeout=2)
 
 
+def test_a_web_page_cannot_keep_the_port_busy(port):
+    """A browser opens 6 connections to one address, and a page can keep opening new ones."""
+    stop = threading.Event()
+
+    def keep_busy():
+        while not stop.is_set():
+            with socket.create_connection(("127.0.0.1", port)):
+                stop.wait(0.5)
+
+    pages = [threading.Thread(target=keep_busy) for _ in range(6 * 3)]  # in three browsers
+    for page in pages:
+        page.start()
+    time.sleep(0.3)
+    answers = [call(port)[0] for _ in range(20)]
+    stop.set()
+    for page in pages:
+        page.join()
+    assert answers == [204] * 20
+
+
 def test_callers_that_hang_do_not_block_the_add_on_for_long(port, monkeypatch):
-    monkeypatch.setattr(module, "SLOWEST", 1)
+    monkeypatch.setattr(module, "SILENT", 1)
     before = threading.active_count()
     hanging = [socket.create_connection(("127.0.0.1", port)) for _ in range(60)]
     for connection in hanging:

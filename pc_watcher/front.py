@@ -37,7 +37,7 @@ class Front:
 NOTHING = Front("none")
 BLOCKED = Front("blocked")
 # Windows refused to say, as some anti-cheat tools make it do. Never guessed to be a game.
-UNKNOWN = Front("other", "unknown", "Unknown program")
+UNKNOWN = Front("other")
 
 
 def identify(window: Window | None, settings: Settings, tabs: Iterable[Tab] = ()) -> Front:
@@ -70,6 +70,14 @@ def identify(window: Window | None, settings: Settings, tabs: Iterable[Tab] = ()
         return BLOCKED
     return Front("other", program, name)
 
+
+
+def summary(front: Front, settings: Settings) -> Front:
+    """All that the assistant may hear. Only games and video sites have a name there. For any
+    other program or site it learns the kind, because what you do on this PC stays on it."""
+    if front.kind == "game":
+        return front
+    return Front(front.kind, site=front.site if front.site in settings.video_sites else None)
 
 
 def is_firefox(front: Front) -> bool:

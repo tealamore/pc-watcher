@@ -1,6 +1,8 @@
 """The settings the assistant keeps for the watcher (GET /v1/watcher/settings)."""
 from __future__ import annotations
 
+import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from .blocklist import fold, site_name
@@ -32,12 +34,12 @@ def parse(raw: object) -> Settings:
         version=_number(raw, "version", 0, 2**53),
         poll_seconds=_number(raw, "poll_seconds", 1, 60),
         report_seconds=_number(raw, "report_seconds", 5, 300),
-        game_programs=frozenset(map(program_name, _texts(raw, "game_programs"))),
-        ignored_programs=frozenset(map(program_name, _texts(raw, "ignored_programs"))),
+        game_programs=_programs(raw, "game_programs"),
+        ignored_programs=_programs(raw, "ignored_programs"),
         video_sites=_sites(raw, "video_sites"),
         blocked_sites=_sites(raw, "blocked_sites"),
-        blocked_programs=frozenset(map(program_name, _texts(raw, "blocked_programs"))),
-        blocked_words=tuple(map(fold, _texts(raw, "blocked_words"))),
+        blocked_programs=_programs(raw, "blocked_programs"),
+        blocked_words=_words(raw, "blocked_words"),
     )
 
 
@@ -62,9 +64,28 @@ def _texts(raw: dict, name: str) -> tuple[str, ...]:
     return tuple(item.strip() for item in value if item.strip())
 
 
+# An entry that can't work is never skipped, or you'd think that it's blocked. The message gives
+# its place in the list and not its text, because messages end up in the log.
+
 def _sites(raw: dict, name: str) -> tuple[str, ...]:
-    sites = tuple(map(site_name, _texts(raw, name)))
-    if not all(sites):
-        # Skipping it would leave you thinking that it's blocked.
-        raise SettingsError(f"{name} has an entry that isn't a site")
-    return sites
+    return tuple(_checked(name, "one site, such as example.com", _texts(raw, name), site_name))
+
+
+def _programs(raw: dict, name: str) -> frozenset[str]:
+    def one(entry: str) -> str | None:
+        program = program_name(entry)
+        # Windows allows , and ; in a file name, but here they mean two programs in one entry.
+        return None if re.search(r'[<>:"|?*,;\x00-\x1f]|\.exe.*\.exe$|^\.exe$', program) else program
+    return frozenset(_checked(name, "one program, by its file name", _texts(raw, name), one))
+
+
+def _words(raw: dict, name: str) -> tuple[str, ...]:
+    return tuple(_checked(name, "on one line", _texts(raw, name), lambda word: fold(word) if word.isprintable() else None))
+
+
+def _checked(name: str, wanted: str, entries: tuple[str, ...], read: Callable[[str], str | None]) -> Iterator[str]:
+    for place, entry in enumerate(entries, 1):
+        value = read(entry)
+        if value is None:
+            raise SettingsError(f"entry {place} of {name} must be {wanted}")
+        yield value

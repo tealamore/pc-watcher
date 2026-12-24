@@ -19,7 +19,8 @@ from firefox import Firefox, Web, programs  # noqa: E402
 if not programs():
     pytest.skip("needs Firefox and geckodriver", allow_module_level=True)
 
-SECRETS = ("sam-lee", "sam lee", "hidden", "private.example", "participant", "mybank", "secret")
+SECRETS = ("sam-lee", "sam lee", "hidden", "private.example", "participant", "mybank", "secret",
+           "a.example", "firefox")
 
 
 class Pc:
@@ -89,8 +90,9 @@ def test_a_blocked_site_a_private_window_and_an_ordinary_page(pc):
     pc.firefox.inside("win.focus()")
     pc.reports(kind="blocked", program=None, site=None)
     pc.firefox.go(pc.web.url("a.example", "sam-lee-thesis"))
-    pc.reports(kind="browser", site="a.example")
+    pc.reports(kind="browser", site=None)
     pc.firefox.open_private(pc.web.url("private.example", "hidden-sound"))
+    time.sleep(8)  # nothing should change, so there's nothing to wait for
     pc.reports(kind="browser", site=None, playing=[])
     pc.firefox.close_private()
     pc.firefox.close_tab()

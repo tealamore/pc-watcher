@@ -37,14 +37,23 @@ def test_however_you_type_a_site(entry):
     assert site_name(entry) == "mybank.com"
 
 
-def test_a_site_with_an_accent():
-    assert site_name("m\u00fcnchen.de") == "xn--mnchen-3ya.de"
+@pytest.mark.parametrize("entry, name", [
+    ("m\u00fcnchen.de", "xn--mnchen-3ya.de"), ("M\u00dcNCHEN.de", "xn--mnchen-3ya.de"),
+    ("stra\u00dfe.de", "xn--strae-oqa.de"), ("https://www.stra\u00dfe.de/x", "xn--strae-oqa.de"),
+    ("10.0.0.5", "10.0.0.5"), ("[2001:db8::1]", "2001:db8::1"), ("my_site.example", "my_site.example"), ("MyBank", "mybank"),
+])
+def test_names_the_way_firefox_writes_them(entry, name):
+    assert site_name(entry) == name
 
 
-@pytest.mark.parametrize("entry", ["https://", "/", "http://[", "\u00fc" * 80])
+@pytest.mark.parametrize("entry", [
+    "https://", "/", "http://[", "\u00fc" * 80, "a" * 64 + ".com", "mybank.com, chase.com", "mybank.com chase.com", "mybank.com;",
+    "mybank,com", "mybank.com|chase.com", "mybank..com", "my*bank.com", "*", "mybank.com\nchase.com", "mybank.com:chase.com", "\u2603.com",
+], ids=ascii)
 def test_an_entry_that_is_no_site_is_never_quietly_skipped(entry):
-    with pytest.raises(SettingsError):
-        parse(SETTINGS | {"blocked_sites": ["mybank.com", entry]})
+    for field in ("blocked_sites", "video_sites"):
+        with pytest.raises(SettingsError, match=f"entry 2 of {field} must be one site"):
+            parse(SETTINGS | {field: ["mybank.com", entry]})
 
 
 @pytest.mark.parametrize("url", [

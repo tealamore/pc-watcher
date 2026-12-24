@@ -167,9 +167,10 @@ def test_nothing_private_is_left_on_the_disk(running, open_window):
     open_window("notes.exe", "Participant 14, Sam Lee")
     eventually(lambda: running.fake.reports[-1]["front"]["kind"] == "blocked")
     open_window("other.exe", "Letter to Sam Lee")
-    eventually(lambda: running.fake.reports[-1]["front"]["program"] == "other.exe")
+    eventually(lambda: running.fake.reports[-1]["front"]["kind"] == "other")
     running.command("stop")
-    assert "Sam Lee" not in str(running.fake.reports) and "Participant" not in str(running.fake.reports)
+    for secret in ("Sam Lee", "Participant", "notes", "other.exe"):
+        assert secret not in str(running.fake.reports)
     files = {file.name: file.read_text(encoding="utf-8") for file in running.folder.iterdir()}
     assert set(files) == {"config.toml", "watcher.log"}
     log = files["watcher.log"]

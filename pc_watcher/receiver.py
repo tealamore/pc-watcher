@@ -19,8 +19,9 @@ log = logging.getLogger(__name__)
 
 PORT = 8421
 MAX_BODY = 256 * 1024
-SLOWEST = 10          # seconds of silence, and seconds for a whole call
-MOST_AT_ONCE = 8
+SILENT = 2            # seconds without a byte. The add-on is on this PC and sends at once
+SLOWEST = 10          # seconds for a whole call
+MOST_AT_ONCE = 32     # a browser opens about 6 connections to one address, so a page can't fill this
 TRY_AGAIN_SECONDS = 10
 
 
@@ -79,7 +80,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         # Hanging up isn't enough by itself: on Windows it doesn't wake a call that is waiting.
-        self.timeout = SLOWEST
+        self.timeout = SILENT
         super().setup()
 
     def do_GET(self) -> None:

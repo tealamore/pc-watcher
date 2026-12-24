@@ -50,7 +50,7 @@ def test_youtube_behind_another_tab_or_program_or_on_the_other_screen(pc):
     sound = tab(YOUTUBE, audible=True)
     other = tab("https://github.com/x", active=True, window_focused=True)
     front, playing = pc.see(sound, other)
-    assert front["site"] == "github.com" and playing[0]["in_front"] is False
+    assert (front["kind"], front["site"]) == ("browser", None) and playing[0]["in_front"] is False
     # Active in its own window, on the other screen.
     _, playing = pc.see(sound | {"active": True, "window_id": 2}, other)
     assert playing[0]["in_front"] is False
@@ -90,9 +90,9 @@ def test_a_blocked_tab_in_front_is_only_blocked(pc):
 
 
 def test_a_stricter_block_list_also_covers_what_came_before(pc):
-    front, _ = pc.see(tab("https://mybank.com/", active=True, window_focused=True))
-    assert front["site"] == "mybank.com"
-    pc.assistant.settings |= {"version": 2, "blocked_sites": ["mybank.com"]}
+    front, _ = pc.see(tab(YOUTUBE, active=True, window_focused=True))
+    assert front["site"] == "youtube.com"
+    pc.assistant.settings |= {"version": 2, "blocked_sites": ["youtube.com"]}
     pc.time.pass_(30)
     pc.watcher.step()          # hears about it
     before = len(pc.assistant.reports)
@@ -118,10 +118,10 @@ def test_blocking_firefox_as_a_program_hides_its_sound_too(pc):
 
 def test_a_list_checked_against_an_older_block_list_is_dropped(pc):
     """The add-on's list arrives just before the newer settings do."""
-    pc.assistant.settings |= {"version": 2, "blocked_sites": ["mybank.com"]}
+    pc.assistant.settings |= {"version": 2, "blocked_sites": ["youtube.com"]}
     pc.time.pass_(30)
     pc.watcher.step()
-    front, _ = pc.see(tab("https://mybank.com/", active=True, window_focused=True))
+    front, _ = pc.see(tab(YOUTUBE, active=True, window_focused=True))
     assert front["site"] is None
 
 
@@ -151,9 +151,48 @@ def test_no_title_or_address_reaches_the_assistant_or_the_log(pc, caplog):
     caplog.set_level(0)
     secret = tab("https://mail.example.org/inbox/sam-lee", title="Sam Lee's thesis", active=True, window_focused=True)
     front, _ = pc.see(secret, tab(YOUTUBE + "/sam-lee", title="Sam Lee live", audible=True))
-    assert front["site"] == "mail.example.org"
+    assert (front["kind"], front["site"]) == ("browser", None)
     everything = (json.dumps(pc.assistant.reports) + caplog.text + repr(pc.tabs.current())).lower()
     assert "sam" not in everything and "inbox" not in everything and "windows would show" not in everything
+
+
+def test_no_other_site_or_program_is_ever_named(pc, caplog):
+    """Everything the assistant heard, text by text, after a day of moving around."""
+    caplog.set_level(0)
+    sites = ["github.com", "oncology.somehospital.example", "mail.example.org", "vimeo.com", "youtube.com.example", "10.0.0.5"]
+    programs = [WORD, r"C:\Users\sam\Signal.exe", r"C:\x\chrome.exe", r"C:\Steam\steam.exe", None]
+    song = tab(YOUTUBE, audible=True)
+    pc.assistant.reports.clear()
+    for site in sites:
+        page = tab(f"https://{site}/a/b", title=f"Page on {site}", active=True, window_focused=True, audible=True)
+        pc.see(page, song)
+        for program in programs:
+            pc.see(page, song, front=program)
+    pc.see(song | {"active": True, "window_focused": True})
+    pc.see(song, front=GAME)
+    pc.time.pass_(30)
+    pc.watcher.step()
+    pc.watcher.say_goodbye()
+
+    def texts(value, key=None):
+        if isinstance(value, dict):
+            return {text for k, v in value.items() if k not in ("run_id", "sent_at", "since") for text in texts(v, k)}
+        if isinstance(value, list):
+            return {text for item in value for text in texts(item, key)}
+        return {value} if isinstance(value, str) else set()
+
+    assert texts(pc.assistant.reports) == {"browser", "other", "game", "Hades.exe", "Hades", "youtube.com"}
+    everything = (json.dumps(pc.assistant.reports) + caplog.text).lower()
+    for name in sites + ["signal", "winword", "chrome", "firefox", "steam", "sam"]:
+        assert name not in everything
+
+
+def test_going_from_one_program_or_site_to_another_is_not_even_reported(pc):
+    pc.see(front=WORD)
+    before = len(pc.assistant.reports)
+    front, _ = pc.see(front=r"C:\x\Signal.exe")
+    pc.see(front=r"C:\x\Slack.exe")
+    assert len(pc.assistant.reports) == before and front["since"] == "2026-12-24T00:10:05Z"
 
 
 def test_nothing_is_kept_without_a_block_list():

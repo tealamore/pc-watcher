@@ -2,9 +2,13 @@
 addon/filter.js, and both are tested on the same examples in tests/filter_cases.json."""
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Iterable
 from urllib.parse import unquote, urlsplit
+
+# A name such as login.mybank.com, or an address made of numbers.
+HOST = re.compile(r"[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})*|[0-9a-f:]*:[0-9a-f:.]*")
 
 
 def fold(text: str) -> str:
@@ -18,20 +22,29 @@ def has_blocked_word(text: str, words: Iterable[str]) -> bool:
     return any(word in text for word in words)
 
 
-def site_name(entry: str) -> str:
-    """What you'd type for a site, such as `https://www.MyBank.com/login`, as just `mybank.com`."""
+def site_name(entry: str) -> str | None:
+    """What you'd type for a site, such as `https://www.MyBank.com/login`, as just `mybank.com`.
+    None when it can't be one site, such as `mybank.com, chase.com`."""
     entry = entry.strip()
+    if not entry.isprintable():
+        return None  # urlsplit drops a line break, and would make one name of two
     try:
-        host = urlsplit(entry if "://" in entry else f"//{entry}").hostname or ""
+        parts = urlsplit(entry if "://" in entry else f"//{entry}")
+        host, _ = parts.hostname or "", parts.port   # asking for the port checks it
     except ValueError:
-        return ""
+        return None
     host = host.removeprefix("*.").strip(".")
-    if not host.isascii():
-        try:
-            host = host.encode("idna").decode("ascii")  # the way browsers write it
-        except UnicodeError:
-            return ""
-    return host.removeprefix("www.")
+    host = ".".join(map(_as_browsers_write_it, host.split("."))).removeprefix("www.")
+    return host if HOST.fullmatch(host) else None
+
+
+def _as_browsers_write_it(label: str) -> str:
+    """`münchen` as `xn--mnchen-3ya`. Python's own idna codec would turn `straße` into `strasse`,
+    and browsers don't."""
+    label = unicodedata.normalize("NFKC", label).lower()
+    if label.isascii() or not label.replace("-", "").isalnum():
+        return label
+    return "xn--" + label.encode("punycode").decode("ascii")
 
 
 def host_of(url: str | None) -> str | None:

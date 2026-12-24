@@ -25,10 +25,13 @@ seconds. A report looks like this:
 - **Window titles** are read only to check them against your blocked words. They
   are never sent, saved or logged. The titles of games and browsers aren't read
   at all.
-- **Firefox tabs** come from a small add-on in [addon](addon/README.md). The assistant hears which site is in
-  front of you, such as `github.com`, and which video sites are making sound. It
-  never gets a page's title or address. The watcher uses those once, to find the
-  site and check the block list, and then lets go of them.
+- **Only games and video sites have a name there.** For any other program or site,
+  the assistant hears `other` or `browser` and nothing more. Going from one to
+  another isn't reported at all.
+- **Firefox tabs** come from a small add-on in [addon](addon/README.md). The assistant hears which video sites are
+  making sound, and whether one is in front of you. The watcher uses a page's
+  title and address once, to find the site and check the block list, and then
+  lets go of them.
 - **Blocked programs, sites and titles** are reported only as `blocked`.
 - **Private windows** are never seen.
 - **Keys:** it never knows which keys you press, only when the last input was.
@@ -112,6 +115,9 @@ It's part of the assistant's settings:
   covers any address with that part in it, such as `mybank.co.uk`.
 - **Words** are looked for in titles and in page addresses, in any case.
 - **Programs** go by file name, such as `outlook.exe`.
+
+Put one site or program in each entry. If an entry can't work, the watcher keeps
+the last list that did, and its log says which entry it is.
 
 A YouTube video with a blocked word in its title doesn't count as playing.
 

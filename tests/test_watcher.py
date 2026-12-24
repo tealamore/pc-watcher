@@ -2,13 +2,14 @@ import json
 import logging
 import socket
 import threading
+import time as clock
 import tracemalloc
 from datetime import timedelta
 
 import pytest
 
 from conftest import KEY
-from pc_watcher.assistant import Assistant
+from pc_watcher.assistant import Assistant, Unreachable
 from pc_watcher.settings import Settings
 from pc_watcher.watcher import ASK_AGAIN_SECONDS, Watcher
 from tools.fake_assistant import SETTINGS, FakeAssistant
@@ -78,6 +79,21 @@ def test_broken_settings_never_replace_the_block_list(watcher, desktop, time, as
         time.pass_(30)
         watcher.step()
     assert set(kinds(assistant)) == {"blocked"}
+
+
+def test_a_mistyped_block_list_is_explained_without_repeating_it(watcher, desktop, time, assistant, caplog):
+    assistant.settings["blocked_sites"] = ["mybank.com, chase.com"]
+    desktop.show(GAME)
+    for _ in range(13):
+        watcher.step()
+        time.pass_(5)
+    assert assistant.reports == [] and assistant.calls.count("GET /v1/watcher/settings") == 3
+    assert "nothing is reported until that's fixed: entry 1 of blocked_sites must be one site" in caplog.text
+    assert "mybank" not in caplog.text and "chase" not in caplog.text
+    assistant.settings["blocked_sites"] = ["mybank.com", "chase.com"]
+    time.pass_(30)
+    watcher.step()
+    assert kinds(assistant) == ["game"]
 
 
 def test_a_new_block_list_applies_at_the_next_look(watcher, desktop, time, assistant):
@@ -160,6 +176,31 @@ def test_a_redirect_is_not_followed_with_the_key(desktop, time, assistant):
     server.server_close()
     elsewhere.close()
     assert elsewhere.calls == []
+
+
+@pytest.mark.parametrize("start", [b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n", b"HTTP/1.1 200 OK\r\nX: ", b""],
+                         ids=["body", "headers", "at once"])
+def test_a_reply_that_drips_in_is_cut_off(start):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def drip():
+            connection, _ = server.accept()
+            try:
+                connection.sendall(start)
+                while True:
+                    connection.sendall(b" ")
+                    clock.sleep(0.1)
+            except OSError:
+                pass
+
+        threading.Thread(target=drip, daemon=True).start()
+        started = clock.monotonic()
+        with pytest.raises(Unreachable):
+            Assistant(f"http://127.0.0.1:{server.getsockname()[1]}", KEY).send({}, timeout=0.5)
+        assert clock.monotonic() - started < 2
+
+
+def test_the_address_can_have_a_folder(desktop, time):
+    assert make(desktop, time, "https://a.example/x")._assistant._folder == "/x"
 
 
 def test_sleep_does_not_count_as_playing(watcher, desktop, time, assistant):

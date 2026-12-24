@@ -51,7 +51,8 @@ def check(report: object) -> None:
     _need(_is_time(front.get("since")), "front.since")
     for name in ("program", "name"):
         _need(name in front, f"front.{name}")
-        _need(front[name] is None if kind in ("blocked", "none") else _is_text(front[name]), f"front.{name}")
+        # Only a game has a name. The watcher keeps every other program to itself.
+        _need(_is_text(front[name]) if kind == "game" else front[name] is None, f"front.{name}")
     _need("site" in front, "front.site")
     _need(front["site"] is None or (kind == "browser" and _is_site(front["site"])), "front.site")
     _need(isinstance(report.get("playing"), list), "playing")
