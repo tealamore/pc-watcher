@@ -1,0 +1,18 @@
+{
+  "manifest_version": 2,
+  "name": "PC watcher tabs",
+  "version": "1.0.0",
+  "description": "Tells the watcher on this PC which tabs are open, minus the sites and words you block. Nothing leaves this PC.",
+  "permissions": ["tabs", "storage", "http://127.0.0.1/*"],
+  "incognito": "not_allowed",
+  "background": { "scripts": ["filter.js", "background.js"] },
+  "options_ui": { "page": "options.html" },
+  "content_security_policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:8421",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pc-watcher-tabs@tealamore",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["browsingActivity"] }
+    }
+  }
+}
