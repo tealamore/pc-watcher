@@ -16,11 +16,17 @@ watcher finds the site and lets go of the rest.
   Until it has your block list, it sends nothing.
 - **Addresses** lose everything after a `?` or `#`, and any name or password.
 - **Files and Firefox's own pages** are sent with no address or title.
+- **From there on,** the watcher tells your assistant only which video sites are
+  playing, and whether one is in front of you.
 - **Nowhere else:** its rules let it connect only to `127.0.0.1`, port 8421.
 
 When you install it, Firefox says that it collects "browsing activity". That's
 because Firefox counts sending tabs to another program as collecting, even on
 the same PC.
+
+It trusts whatever answers on that port. A program already running on your PC could
+take the port before the watcher does, and get the key and the tabs. If the add-on
+says "Connected." while the watcher is off, change the key and look for that program.
 
 What it asks Firefox for: `tabs` to see addresses and titles, `storage` to keep
 its key, and `http://127.0.0.1/*` to reach the watcher. Firefox can't limit that

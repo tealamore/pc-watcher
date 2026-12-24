@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "PC watcher tabs",
   "version": "1.0.0",
-  "description": "Tells the watcher on this PC which tabs are open, minus the sites and words you block. Nothing leaves this PC.",
+  "description": "Tells the watcher on this PC which tabs are open, minus the sites and words you block.",
   "permissions": ["tabs", "storage", "http://127.0.0.1/*"],
   "incognito": "not_allowed",
   "background": { "scripts": ["filter.js", "background.js"] },
